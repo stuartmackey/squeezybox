@@ -179,6 +179,14 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
                 message = await ws.receive_json()
                 if not isinstance(message, dict):
                     continue
+                if message.get("type") == "key":
+                    action = message.get("action")
+                    controller.record_key(
+                        str(message.get("key", "")),
+                        str(message.get("code", "")),
+                        action if isinstance(action, str) else None,
+                    )
+                    continue
                 name, args = message.get("action"), message.get("args") or {}
                 if isinstance(name, str) and isinstance(args, dict):
                     result = await controller.dispatch(name, args)

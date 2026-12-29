@@ -37,6 +37,12 @@ export class Connection {
     return Date.now() / 1000 + this.serverOffset;
   }
 
+  reportKey(key, code, action) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "key", key, code, action }));
+    }
+  }
+
   send(action, args = {}) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ action, args, id: this.nextId++ }));
@@ -52,7 +58,7 @@ function isTextEntry(target) {
 
 // Translate keyboard events into actions, as the infrared remote will.
 // Number keys: a short press recalls a preset; holding saves one.
-export async function attachKeyboard(target, send) {
+export async function attachKeyboard(target, send, report = () => {}) {
   const response = await fetch("/api/keymap");
   const { keys, repeatable, preset_hold_seconds: holdSeconds } = await response.json();
   const repeatOk = new Set(repeatable);
@@ -63,6 +69,10 @@ export async function attachKeyboard(target, send) {
   target.addEventListener("keydown", (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || isTextEntry(event.target)) return;
     const slot = slotFor(event.key);
+    if (!event.repeat) {
+      const mapped = slot !== null ? "preset" : keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+      report(event.key, event.code, mapped || null);
+    }
     if (slot !== null) {
       event.preventDefault();
       if (event.repeat || holds.has(slot)) return;

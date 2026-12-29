@@ -9,8 +9,9 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
 
 * Milestone 1 (visual prototype on mock speakers): done.
 * Milestone 2 (live Sonos): discovery, live playback display, artwork, polling sync and
-  explicit transport and volume controls are implemented. Verified read-only against the
-  real system. Transport, volume and queueing on real speakers have not yet been tried.
+  explicit transport and volume controls are implemented. Play, pause, next and previous
+  were verified on the real speaker on 29 December 2026 (TV remote over HDMI-CEC). Volume
+  and queueing on real speakers have not yet been tried.
 * Milestone 3 (library browsing and play on real speakers): browsing implemented and read
   successfully; playing library items and favourites on real speakers is unverified.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
@@ -63,6 +64,11 @@ uv run ruff check src tests && uv run ruff format src tests
 * Raspberry Pi performance was tested on 29 December 2026: steady frame rate in every mode with
   GPU rendering and about 5% CPU at most (see `docs/architecture.md`). Chromium on the Pi
   must be started with `--password-store=basic`, or a keyring dialog blocks it.
+* TV testing: `deployment/tv-test.sh` runs the app from `~/squeezybox` on the Pi, with no
+  services. The Toshiba TV's remote arrives over HDMI-CEC as `/dev/input/event0`
+  (`vc4-hdmi-0`), read by `inputs/evdev.py`. The TV keeps its volume buttons and sends
+  CEC "pause" for both Play and Pause, so that key toggles. Channel up and down are not
+  forwarded (they change the TV's source), so the TV remote cannot set Sonos volume.
 * SSH to the Pi uses the dedicated key `~/.ssh/squeezybox_pi`
   (`ssh -i ~/.ssh/squeezybox_pi -o IdentitiesOnly=yes stuart@192.168.5.73`).
 * The development machine runs `ufw`, which drops SSDP replies; discovery falls back to a

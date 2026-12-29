@@ -11,6 +11,8 @@ from enum import StrEnum
 
 class Action(StrEnum):
     PLAY_PAUSE = "play_pause"
+    RESUME = "resume"  # dedicated Play button: start or continue, never pause
+    PAUSE = "pause"  # dedicated Pause or Stop button: never start
     PLAY = "play"  # play the selected item (replace queue)
     ADD = "add"  # add the selected item to the queue
     INTO = "into"

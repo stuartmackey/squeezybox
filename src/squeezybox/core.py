@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -112,6 +113,8 @@ class Controller:
         self._changed = asyncio.Event()
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._tasks: list[asyncio.Task[None]] = []
+        self.keys_seen: deque[dict[str, Any]] = deque(maxlen=12)
+        self.inputs: list[Any] = []  # hardware inputs such as EvdevInput
 
     # Lifecycle -------------------------------------------------------------------------
 
@@ -120,6 +123,8 @@ class Controller:
         await self.backend.start()
         await self.refresh_rooms(rediscover=False)
         await self.refresh_playback()
+        for source in self.inputs:
+            await source.start()
         if background:
             self._tasks = [
                 asyncio.create_task(self._sync_loop(), name="sync"),
@@ -128,6 +133,8 @@ class Controller:
             ]
 
     async def stop(self) -> None:
+        for source in self.inputs:
+            await source.stop()
         for task in self._tasks:
             task.cancel()
         for task in self._tasks:
@@ -456,6 +463,20 @@ class Controller:
         await self.refresh_playback()
         return ""
 
+    async def _do_resume(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        if not (self.playback and self.playback.state == "playing"):
+            await self.backend.play(room)
+            await self.refresh_playback()
+        return ""
+
+    async def _do_pause(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        if self.playback and self.playback.state == "playing":
+            await self.backend.pause(room)
+            await self.refresh_playback()
+        return ""
+
     async def _do_next(self, args: dict[str, Any]) -> str:
         await self.backend.next(self._require_room())
         await self.refresh_playback()
@@ -765,6 +786,16 @@ class Controller:
         self.message(f"Preset {slot % 10} saved: {item.title}")
         return item.title
 
+    # Remote learning -------------------------------------------------------------------
+
+    def record_key(self, key: str, code: str, action: str | None) -> None:
+        """Remember a key a display received, so remote buttons can be identified and
+        mapped from the development page."""
+        entry = {"key": key[:40], "code": code[:40], "action": action, "at": time.time()}
+        self.keys_seen.appendleft(entry)
+        log.info("Key %r (code %r) -> %s", entry["key"], entry["code"], action or "unmapped")
+        self.changed()
+
     # Snapshot --------------------------------------------------------------------------
 
     def snapshot(self) -> dict[str, Any]:
@@ -799,6 +830,7 @@ class Controller:
                 for slot in range(1, PRESET_SLOTS + 1)
                 for p in [self.store.get_preset(slot)]
             },
+            "keys_seen": list(self.keys_seen),
             "volume_maximum": self.config.volume.maximum,
             "resolution": display.resolution,
             "resolutions": {k: list(v) for k, v in RESOLUTIONS.items()},
@@ -814,4 +846,5 @@ class Controller:
             "subscribers": len(self._subscribers),
             "timezone": self.timezone,
             "poll_interval": self.config.sonos.poll_interval,
+            "inputs": [getattr(source, "status", "") for source in self.inputs],
         }

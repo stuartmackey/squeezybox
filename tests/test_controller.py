@@ -272,3 +272,23 @@ async def test_night_brightness(config, backend, clock):
     night = lambda: datetime(2026, 1, 1, 23, 30, tzinfo=ZoneInfo("Europe/London"))  # noqa: E731
     controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=night)
     assert controller.brightness() == config.display.night_brightness
+
+
+async def test_keys_are_recorded_for_learning(controller):
+    controller.record_key("MediaPlayPause", "MediaPlayPause", "play_pause")
+    controller.record_key("Unidentified", "", None)
+    seen = controller.snapshot()["keys_seen"]
+    assert [k["key"] for k in seen] == ["Unidentified", "MediaPlayPause"]
+    assert seen[0]["action"] is None
+    for n in range(20):
+        controller.record_key(str(n), "", None)
+    assert len(controller.snapshot()["keys_seen"]) == 12
+
+
+async def test_dedicated_play_and_pause_never_toggle(controller):
+    await press(controller, "resume")
+    assert controller.playback.state == "playing"  # already playing: unchanged
+    await press(controller, "pause", "pause")
+    assert controller.playback.state == "paused"
+    await press(controller, "resume", "resume")
+    assert controller.playback.state == "playing"

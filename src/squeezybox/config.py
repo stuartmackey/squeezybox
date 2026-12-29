@@ -46,6 +46,21 @@ DEFAULT_KEYS: dict[str, str] = {
     "d": "display_mode",
     "c": "standby",
     "i": "now_playing",
+    # Media and TV remote keys (HDMI-CEC remotes, USB IR receivers, media keyboards).
+    "MediaPlayPause": "play_pause",
+    "MediaPlay": "resume",
+    "MediaPause": "pause",
+    "MediaStop": "pause",
+    "MediaTrackNext": "next",
+    "MediaTrackPrevious": "previous",
+    "AudioVolumeUp": "volume_up",
+    "AudioVolumeDown": "volume_down",
+    "AudioVolumeMute": "mute",
+    "BrowserBack": "back",
+    "GoBack": "back",
+    "Select": "play",
+    "Info": "now_playing",
+    "BrowserHome": "home",
 }
 
 
@@ -101,6 +116,11 @@ class InputConfig:
     double_press_seconds: float = 0.3
     long_press_seconds: float = 1.0
     keys: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_KEYS))
+    # Linux input devices read directly by the server, by kernel name or path, for
+    # example "vc4-hdmi-0" (HDMI-CEC TV remote) or "gpio_ir_recv" (infrared receiver).
+    devices: list[str] = field(default_factory=list)
+    # Overrides for remote buttons on those devices, e.g. KEY_RED = "favourites".
+    device_keys: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -136,7 +156,7 @@ def _apply(section: Any, values: dict[str, Any], prefix: str) -> None:
             log.warning("Ignoring unknown config key %s.%s", prefix, key)
             continue
         current = getattr(section, key)
-        if key == "keys" and isinstance(value, dict):
+        if key in ("keys", "device_keys") and isinstance(value, dict):
             merged = dict(current)
             merged.update({str(k): str(v) for k, v in value.items()})
             value = merged

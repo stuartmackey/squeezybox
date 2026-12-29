@@ -116,3 +116,20 @@ def test_artwork_allowlist():
     assert not proxy.is_allowed("https://user@i.scdn.co/image/abc")
     assert not proxy.is_allowed("file:///etc/passwd")
     assert not proxy.is_allowed("https://evil.example/x.jpg")
+
+
+def test_websocket_key_report(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "key", "key": "Select", "code": "", "action": "play"})
+        ws.send_json({"action": "home", "id": 1})
+        for _ in range(3):
+            if ws.receive_json()["type"] == "result":
+                break
+    assert client.get("/api/state").json()["keys_seen"][0]["key"] == "Select"
+
+
+def test_media_keys_mapped_by_default(client):
+    keys = client.get("/api/keymap").json()["keys"]
+    assert keys["MediaPlayPause"] == "play_pause"
+    assert keys["BrowserBack"] == "back"

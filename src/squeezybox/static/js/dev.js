@@ -12,7 +12,7 @@ const conn = new Connection(onState, (online) => {
   $("conn").className = `conn ${online ? "ok" : "bad"}`;
 });
 const send = (action, args) => conn.send(action, args);
-attachKeyboard(window, send);
+attachKeyboard(window, send, (key, code, action) => conn.reportKey(key, code, action));
 
 async function post(url, body = {}) {
   const response = await fetch(url, {
@@ -192,6 +192,24 @@ function onState(next) {
   renderMeta();
   renderRooms();
   renderPresets();
+  renderKeys();
+}
+
+function renderKeys() {
+  const list = $("keys");
+  if (!state.keys_seen.length) {
+    list.textContent = "Press a key or remote button on any display.";
+    return;
+  }
+  list.replaceChildren(
+    ...state.keys_seen.map((k) => {
+      const row = document.createElement("div");
+      row.className = `key-row ${k.action ? "" : "unmapped"}`;
+      const time = new Date(k.at * 1000).toLocaleTimeString("en-GB");
+      row.textContent = `${time}  key "${k.key}"  code "${k.code}"  ${k.action ? "→ " + k.action : "unmapped"}`;
+      return row;
+    }),
+  );
 }
 
 function renderMeta() {

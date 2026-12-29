@@ -68,6 +68,18 @@ def main(argv: list[str] | None = None) -> None:
 
     store = Store(config.state_path)
     controller = Controller(config, make_backend(config, store), store)
+    for device in config.input.devices:
+        from .inputs.evdev import EvdevInput
+
+        controller.inputs.append(
+            EvdevInput(
+                device,
+                controller.dispatch,
+                controller.record_key,
+                keymap=config.input.device_keys,
+                hold_seconds=config.input.preset_hold_seconds,
+            )
+        )
     app = create_app(config, controller)
 
     host = config.server.bind_host

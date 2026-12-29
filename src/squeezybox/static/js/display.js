@@ -30,7 +30,9 @@ const showOnline = (online) => $("offline").classList.toggle("active", !online);
 const conn = params.has("demo")
   ? new DemoConnection(onState, showOnline, params)
   : new Connection(onState, showOnline);
-if (!params.has("demo")) attachKeyboard(window, (action, args) => conn.send(action, args));
+if (!params.has("demo")) {
+  attachKeyboard(window, (action, args) => conn.send(action, args), (key, code, action) => conn.reportKey(key, code, action));
+}
 
 // ---------- Layout ----------
 
