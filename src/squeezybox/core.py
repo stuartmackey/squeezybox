@@ -1,0 +1,817 @@
+"""The application controller.
+
+Every input (keyboard, browser, infrared, encoder) dispatches the same actions here.
+The controller owns the application state: selected room, current view, standby,
+overlays and timers, and keeps playback synchronised with the speakers. Displays receive
+a complete snapshot of state whenever something changes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from .config import DISPLAY_MODES, RESOLUTIONS, Config
+from .inputs.actions import WAKE_ONLY, Action
+from .navigation import Navigator
+from .sonos.backend import BackendError, SonosBackend
+from .sonos.models import LibraryItem, Page, Playback, Room
+from .store import PRESET_SLOTS, Store
+
+log = logging.getLogger(__name__)
+
+MODE_CYCLE = ("artwork", "classic", "minimal")
+MODE_NAMES = {"artwork": "Album artwork", "classic": "Classic", "minimal": "Minimal"}
+REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
+BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
+SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
+ROOM_REFRESH_SECONDS = 30.0
+
+
+def display_art(url: str) -> str:
+    """Route external artwork through the backend's proxy; local paths pass through."""
+    if url.startswith(("http://", "https://")):
+        return "/art/proxy?url=" + quote(url, safe="")
+    return url
+
+
+def system_timezone() -> str:
+    try:
+        target = Path("/etc/localtime").resolve()
+        parts = target.parts
+        if "zoneinfo" in parts:
+            return "/".join(parts[parts.index("zoneinfo") + 1 :])
+    except OSError:
+        pass
+    return "UTC"
+
+
+def _parse_hhmm(text: str) -> int:
+    hours, _, minutes = text.partition(":")
+    return int(hours) * 60 + int(minutes or 0)
+
+
+def in_night_window(now: datetime, start: str, end: str) -> bool:
+    minute = now.hour * 60 + now.minute
+    lo, hi = _parse_hhmm(start), _parse_hhmm(end)
+    if lo == hi:
+        return False
+    return lo <= minute < hi if lo < hi else minute >= lo or minute < hi
+
+
+class Controller:
+    def __init__(
+        self,
+        config: Config,
+        backend: SonosBackend,
+        store: Store,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], datetime] | None = None,
+    ) -> None:
+        self.config = config
+        self.backend = backend
+        self.store = store
+        self.clock = clock
+        self.timezone = config.display.timezone or system_timezone()
+        try:
+            self._tz = ZoneInfo(self.timezone)
+        except ZoneInfoNotFoundError:
+            log.warning("Unknown timezone %s; using UTC", self.timezone)
+            self.timezone, self._tz = "UTC", ZoneInfo("UTC")
+        self.wall = wall or (lambda: datetime.now(self._tz))
+
+        self.navigator = Navigator(self._load)
+        self.rooms: list[Room] = []
+        self.room_id: str = ""
+        self.playback: Playback | None = None
+        self.view = "now_playing"
+        self.standby = False
+        self.mode = store.state.display_mode or config.display.mode
+        if self.mode not in DISPLAY_MODES:
+            self.mode = config.display.mode
+        self.overlay: dict[str, Any] | None = None
+        self._overlay_seq = 0
+        self.connection: dict[str, Any] = {"ok": False, "message": "Starting"}
+
+        now = clock()
+        self.last_activity = now
+        self.last_playing = now
+        self._last_room_refresh = now
+        self._last_brightness = self.brightness()
+
+        self._lock = asyncio.Lock()
+        self._refresh_needed = asyncio.Event()
+        self._changed = asyncio.Event()
+        self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
+        self._tasks: list[asyncio.Task[None]] = []
+
+    # Lifecycle -------------------------------------------------------------------------
+
+    async def start(self, background: bool = True) -> None:
+        self.backend.add_listener(self._on_backend_change)
+        await self.backend.start()
+        await self.refresh_rooms(rediscover=False)
+        await self.refresh_playback()
+        if background:
+            self._tasks = [
+                asyncio.create_task(self._sync_loop(), name="sync"),
+                asyncio.create_task(self._timer_loop(), name="timers"),
+                asyncio.create_task(self._broadcast_loop(), name="broadcast"),
+            ]
+
+    async def stop(self) -> None:
+        for task in self._tasks:
+            task.cancel()
+        for task in self._tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        self._tasks = []
+        await self.backend.stop()
+
+    # Subscribers -----------------------------------------------------------------------
+
+    def subscribe(self) -> asyncio.Queue[dict[str, Any]]:
+        queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=1)
+        self._subscribers.add(queue)
+        queue.put_nowait(self.snapshot())
+        return queue
+
+    def unsubscribe(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
+        self._subscribers.discard(queue)
+
+    def changed(self) -> None:
+        self._changed.set()
+
+    def _publish(self) -> None:
+        snapshot = self.snapshot()
+        for queue in list(self._subscribers):
+            if queue.full():
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    queue.get_nowait()
+            queue.put_nowait(snapshot)
+
+    async def _broadcast_loop(self) -> None:
+        while True:
+            await self._changed.wait()
+            await asyncio.sleep(0.03)  # coalesce bursts of changes
+            self._changed.clear()
+            self._publish()
+
+    # Synchronisation -------------------------------------------------------------------
+
+    def _on_backend_change(self, room_id: str) -> None:
+        if self.playback is None or room_id == self.room_id or self._same_group(room_id):
+            self._refresh_needed.set()
+
+    def _same_group(self, room_id: str) -> bool:
+        mine = self.current_room()
+        return any(r.id == room_id and mine and r.group_id == mine.group_id for r in self.rooms)
+
+    async def _sync_loop(self) -> None:
+        interval = self.config.sonos.poll_interval
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._refresh_needed.wait(), timeout=interval)
+            self._refresh_needed.clear()
+            if self.clock() - self._last_room_refresh >= ROOM_REFRESH_SECONDS:
+                await self.refresh_rooms(rediscover=not self.rooms)
+            await self.refresh_playback()
+
+    async def refresh_rooms(self, rediscover: bool = False) -> None:
+        self._last_room_refresh = self.clock()
+        try:
+            rooms = await (self.backend.rediscover() if rediscover else self.backend.rooms())
+        except Exception as exc:  # network failures must not stop the controller
+            log.warning("Could not refresh rooms: %s", exc)
+            self.connection = {"ok": False, "message": f"Discovery failed: {exc}"}
+            self.changed()
+            return
+        self.rooms = sorted(rooms, key=lambda r: r.name)
+        if not any(r.id == self.room_id for r in self.rooms):
+            self._choose_room()
+        self.changed()
+
+    def _choose_room(self) -> None:
+        by_id = {r.id: r for r in self.rooms}
+        saved = self.store.state.room
+        preferred = self.config.sonos.preferred_room.lower()
+        if saved in by_id:
+            self.room_id = saved
+            return
+        for room in self.rooms:
+            if preferred and room.name.lower() == preferred:
+                self.room_id = room.id
+                return
+        online = [r for r in self.rooms if r.online]
+        coordinators = [r for r in online if r.is_coordinator]
+        choice = (coordinators or online or self.rooms or [None])[0]
+        self.room_id = choice.id if choice else ""
+        if choice:
+            log.info("Selected room %s", choice.name)
+
+    def current_room(self) -> Room | None:
+        return next((r for r in self.rooms if r.id == self.room_id), None)
+
+    async def refresh_playback(self) -> None:
+        if not self.room_id:
+            if self.playback is not None:
+                self.playback = None
+                self.changed()
+            self.connection = {"ok": False, "message": "No Sonos rooms found"}
+            return
+        previous = self.playback
+        try:
+            playback = await self.backend.playback(self.room_id)
+        except Exception as exc:
+            log.warning("Could not read playback for %s: %s", self.room_id, exc)
+            playback = Playback(room_id=self.room_id, online=False)
+            self.connection = {"ok": False, "message": str(exc) or type(exc).__name__}
+        else:
+            room = self.current_room()
+            self.connection = (
+                {"ok": True, "message": "Connected"}
+                if playback.online
+                else {"ok": False, "message": f"{room.name if room else 'Room'} is not responding"}
+            )
+        if playback.state == "playing":
+            self.last_playing = self.clock()
+            if self.standby and (previous is None or previous.state != "playing"):
+                log.info("Playback started elsewhere; waking from standby")
+                self.standby = False
+                self.view = "now_playing"
+        self.playback = playback
+        if self._playback_differs(previous, playback):
+            self.changed()
+
+    @staticmethod
+    def _playback_differs(old: Playback | None, new: Playback) -> bool:
+        if old is None:
+            return True
+        a, b = old.to_dict(), new.to_dict()
+        for key in ("elapsed", "sampled_at"):
+            a.pop(key)
+            b.pop(key)
+        if a != b:
+            return True
+        expected = old.elapsed + (new.sampled_at - old.sampled_at if old.state == "playing" else 0)
+        return abs(expected - new.elapsed) > 2.0
+
+    # Timers ----------------------------------------------------------------------------
+
+    async def _timer_loop(self) -> None:
+        while True:
+            await asyncio.sleep(1.0)
+            self.tick()
+
+    def tick(self) -> None:
+        now = self.clock()
+        display = self.config.display
+        if self.overlay and time.time() * 1000 >= self.overlay["until"]:
+            self.overlay = None
+        if self.view == "menu" and now - self.last_activity >= display.inactivity_timeout:
+            self.view = "now_playing"
+            self.changed()
+        playing = self.playback is not None and self.playback.state == "playing"
+        idle = now - max(self.last_activity, self.last_playing)
+        if not self.standby and not playing and idle >= display.standby_timeout:
+            log.info("Entering standby after %.0f seconds without playback", idle)
+            self.standby = True
+            self.view = "now_playing"
+            self.changed()
+        brightness = self.brightness()
+        if brightness != self._last_brightness:
+            self._last_brightness = brightness
+            self.changed()
+
+    def brightness(self) -> float:
+        display = self.config.display
+        base = self.store.state.brightness or display.brightness
+        if in_night_window(self.wall(), display.night_start, display.night_end):
+            return min(base, display.night_brightness)
+        return base
+
+    # Messages --------------------------------------------------------------------------
+
+    def _overlay(self, kind: str, **data: Any) -> None:
+        self._overlay_seq += 1
+        until = time.time() * 1000 + self.config.display.overlay_seconds * 1000
+        self.overlay = {"kind": kind, "seq": self._overlay_seq, "until": until, **data}
+
+    def message(self, text: str) -> None:
+        self._overlay("message", text=text)
+        self.changed()
+
+    # Loading menu screens --------------------------------------------------------------
+
+    async def _load(self, container_id: str, start: int, count: int) -> Page:
+        if container_id == "menu:queue":
+            if not self.room_id:
+                return Page([], 0)
+            if self.playback and not self.playback.capabilities.queue:
+                note = LibraryItem("queue:none", "No queue for this source", "note")
+                return Page([note], 1)
+            page = await self.backend.queue(self.room_id, start, count)
+            if not page.total:
+                return Page([LibraryItem("queue:empty", "The queue is empty", "note")], 1)
+            return page
+        if container_id == "menu:presets":
+            return Page(self._preset_items(), PRESET_SLOTS)
+        if container_id == "menu:rooms":
+            return Page(self._room_items(), len(self.rooms))
+        if container_id == "menu:settings":
+            items = self._setting_items()
+            return Page(items, len(items))
+        page = await self.backend.browse(container_id, start, count)
+        if not page.total:
+            return Page([LibraryItem("empty", "Nothing here", "note")], 1)
+        return page
+
+    def _preset_items(self) -> list[LibraryItem]:
+        items = []
+        for slot in range(1, PRESET_SLOTS + 1):
+            saved = self.store.get_preset(slot)
+            label = f"{slot % 10}"
+            if saved:
+                item = LibraryItem.from_dict(saved["item"])
+                items.append(
+                    LibraryItem(
+                        f"preset:{slot}",
+                        f"{label}  {item.title}",
+                        "preset",
+                        subtitle=item.subtitle,
+                        art_url=item.art_url,
+                        playable=True,
+                        ref={"slot": slot},
+                    )
+                )
+            else:
+                items.append(
+                    LibraryItem(f"preset:{slot}", f"{label}  Empty", "preset", ref={"slot": slot})
+                )
+        return items
+
+    def _room_items(self) -> list[LibraryItem]:
+        items = []
+        for room in self.rooms:
+            others = [n for n in room.group_names if n != room.name]
+            if not room.online:
+                subtitle = "Not responding"
+            elif others:
+                subtitle = "Grouped with " + ", ".join(others)
+            else:
+                subtitle = room.ip
+            if room.id == self.room_id:
+                subtitle = "Selected. " + subtitle
+            items.append(
+                LibraryItem(
+                    f"room:{room.id}",
+                    room.name,
+                    "room",
+                    subtitle=subtitle,
+                    playable=True,
+                    ref={"room_id": room.id},
+                )
+            )
+        return items
+
+    def _setting_items(self) -> list[LibraryItem]:
+        show_date = self._clock_show_date()
+        brightness = self.store.state.brightness or self.config.display.brightness
+        settings = [
+            ("display_mode", "Display", MODE_NAMES[self.mode]),
+            ("brightness", "Brightness", f"{round(brightness * 100)}%"),
+            ("clock_date", "Date on clock", "On" if show_date else "Off"),
+        ]
+        if self.playback and self.playback.capabilities.play_mode:
+            settings += [
+                ("shuffle", "Shuffle", "On" if self.playback.shuffle else "Off"),
+                ("repeat", "Repeat", REPEAT_NAMES[self.playback.repeat]),
+            ]
+        return [
+            LibraryItem(f"setting:{key}", title, "setting", subtitle=value, playable=True)
+            for key, title, value in settings
+        ]
+
+    def _clock_show_date(self) -> bool:
+        stored = self.store.state.clock_show_date
+        return self.config.display.clock_show_date if stored is None else stored
+
+    # Dispatch --------------------------------------------------------------------------
+
+    async def dispatch(self, action: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        args = args or {}
+        try:
+            act = Action(action)
+        except ValueError:
+            return {"ok": False, "message": f"Unknown action {action}"}
+        async with self._lock:
+            self.last_activity = self.clock()
+            if self.standby:
+                self.standby = False
+                self.view = "now_playing"
+                if act in WAKE_ONLY or act == Action.STANDBY:
+                    self.changed()
+                    return {"ok": True, "message": "Woke from standby"}
+            try:
+                result = await self._handle(act, args)
+            except BackendError as exc:
+                log.info("%s failed: %s", act, exc)
+                self.message(str(exc))
+                result = {"ok": False, "message": str(exc)}
+            except (ValueError, TypeError, KeyError) as exc:
+                result = {"ok": False, "message": f"Invalid request: {exc}"}
+            except Exception:
+                log.exception("Unexpected error handling %s", act)
+                self.message("Something went wrong")
+                result = {"ok": False, "message": "Something went wrong"}
+            self.changed()
+            return result
+
+    def _require_room(self) -> str:
+        if not self.room_id:
+            raise BackendError("No room selected")
+        return self.room_id
+
+    async def _handle(self, act: Action, args: dict[str, Any]) -> dict[str, Any]:
+        handler = getattr(self, f"_do_{act.value}")
+        message = await handler(args)
+        return {"ok": True, "message": message or ""}
+
+    # Transport and volume ---------------------------------------------------------------
+
+    async def _do_play_pause(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        if self.playback and self.playback.state == "playing":
+            await self.backend.pause(room)
+        else:
+            await self.backend.play(room)
+        await self.refresh_playback()
+        return ""
+
+    async def _do_next(self, args: dict[str, Any]) -> str:
+        await self.backend.next(self._require_room())
+        await self.refresh_playback()
+        return ""
+
+    async def _do_previous(self, args: dict[str, Any]) -> str:
+        await self.backend.previous(self._require_room())
+        await self.refresh_playback()
+        return ""
+
+    async def _do_seek(self, args: dict[str, Any]) -> str:
+        await self.backend.seek(self._require_room(), float(args["seconds"]))
+        await self.refresh_playback()
+        return ""
+
+    async def _change_volume(self, direction: int) -> str:
+        room = self._require_room()
+        step, maximum = self.config.volume.step, self.config.volume.maximum
+        volume = await self.backend.change_volume(room, direction * step, maximum)
+        await self.refresh_playback()
+        muted = bool(self.playback and self.playback.muted)
+        at_limit = bool(maximum and direction > 0 and volume >= maximum)
+        self._overlay("volume", volume=volume, muted=muted, at_limit=at_limit, maximum=maximum)
+        return str(volume)
+
+    async def _do_volume_up(self, args: dict[str, Any]) -> str:
+        return await self._change_volume(+1)
+
+    async def _do_volume_down(self, args: dict[str, Any]) -> str:
+        return await self._change_volume(-1)
+
+    async def _do_mute(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        muted = not (self.playback and self.playback.muted)
+        await self.backend.set_mute(room, muted)
+        await self.refresh_playback()
+        volume = self.playback.volume if self.playback else 0
+        self._overlay(
+            "volume", volume=volume, muted=muted, at_limit=False, maximum=self.config.volume.maximum
+        )
+        return "Muted" if muted else "Unmuted"
+
+    async def _do_shuffle(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        pb = self.playback or Playback(room_id=room)
+        await self.backend.set_play_mode(room, not pb.shuffle, pb.repeat)
+        await self.refresh_playback()
+        text = "Shuffle on" if self.playback and self.playback.shuffle else "Shuffle off"
+        self.message(text)
+        return text
+
+    async def _do_repeat(self, args: dict[str, Any]) -> str:
+        room = self._require_room()
+        pb = self.playback or Playback(room_id=room)
+        order = ["none", "all", "one"]
+        repeat = order[(order.index(pb.repeat) + 1) % 3]
+        await self.backend.set_play_mode(room, pb.shuffle, repeat)
+        await self.refresh_playback()
+        text = f"Repeat: {REPEAT_NAMES[repeat]}"
+        self.message(text)
+        return text
+
+    # Views -----------------------------------------------------------------------------
+
+    async def _show_menu(self, path: list[str] | None = None) -> None:
+        if path is not None:
+            await self.navigator.go_to(path)
+        await self.navigator.ensure_loaded()
+        self.view = "menu"
+
+    async def _do_home(self, args: dict[str, Any]) -> str:
+        self.navigator.home()
+        await self._show_menu()
+        return ""
+
+    async def _do_browse(self, args: dict[str, Any]) -> str:
+        await self._show_menu(["menu:library"])
+        return ""
+
+    async def _do_favourites(self, args: dict[str, Any]) -> str:
+        await self._show_menu(["favourites"])
+        return ""
+
+    async def _do_queue(self, args: dict[str, Any]) -> str:
+        await self._show_menu(["menu:queue"])
+        return ""
+
+    async def _do_rooms(self, args: dict[str, Any]) -> str:
+        await self._show_menu(["menu:rooms"])
+        self._focus_current_room()
+        return ""
+
+    def _focus_current_room(self) -> None:
+        """Open the Rooms list with the selected room highlighted."""
+        screen = self.navigator.current
+        if screen.container_id != "menu:rooms":
+            return
+        for index, item in enumerate(screen.items):
+            if item.ref.get("room_id") == self.room_id:
+                screen.cursor = index
+
+    async def _do_now_playing(self, args: dict[str, Any]) -> str:
+        self.view = "now_playing"
+        return ""
+
+    async def _do_display_mode(self, args: dict[str, Any]) -> str:
+        self._set_mode(MODE_CYCLE[(MODE_CYCLE.index(self.mode) + 1) % len(MODE_CYCLE)])
+        self.view = "now_playing"
+        self.message(MODE_NAMES[self.mode])
+        return self.mode
+
+    def _set_mode(self, mode: str) -> None:
+        if mode not in DISPLAY_MODES:
+            raise ValueError(f"unknown display mode {mode!r}")
+        self.mode = mode
+        self.store.update(display_mode=mode)
+
+    async def _do_set_display_mode(self, args: dict[str, Any]) -> str:
+        self._set_mode(str(args["mode"]))
+        return self.mode
+
+    async def _do_set_brightness(self, args: dict[str, Any]) -> str:
+        value = float(args["value"])
+        if not 0.05 <= value <= 1.0:
+            raise ValueError("brightness must be between 0.05 and 1.0")
+        self.store.update(brightness=round(value, 2))
+        return f"{round(value * 100)}%"
+
+    async def _do_standby(self, args: dict[str, Any]) -> str:
+        # Waking is handled in dispatch; reaching here means entering standby.
+        self.standby = True
+        self.view = "now_playing"
+        if (
+            self.config.display.standby_pauses_playback
+            and self.playback
+            and self.playback.state == "playing"
+        ):
+            await self.backend.pause(self._require_room())
+            await self.refresh_playback()
+        return "Standby"
+
+    # Menu navigation -------------------------------------------------------------------
+
+    async def _do_up(self, args: dict[str, Any]) -> str:
+        if self.view == "menu":
+            await self.navigator.move(-1)
+        return ""
+
+    async def _do_down(self, args: dict[str, Any]) -> str:
+        if self.view == "menu":
+            await self.navigator.move(+1)
+        return ""
+
+    async def _do_back(self, args: dict[str, Any]) -> str:
+        if self.view == "now_playing":
+            await self._show_menu()
+        elif not self.navigator.back():
+            self.view = "now_playing"
+        return ""
+
+    def _selected(self) -> LibraryItem | None:
+        return self.navigator.current.selected if self.view == "menu" else None
+
+    async def _do_into(self, args: dict[str, Any]) -> str:
+        item = self._selected()
+        if item is None:
+            return ""
+        if item.id == "menu:now_playing":
+            self.view = "now_playing"
+        elif item.kind == "setting":
+            return await self._activate_setting(item)
+        elif item.browsable:
+            await self.navigator.open(item)
+            self._focus_current_room()
+        return ""
+
+    async def _do_play(self, args: dict[str, Any]) -> str:
+        item = self._selected()
+        if item is None:
+            return ""
+        screen = self.navigator.current
+        if item.id == "menu:now_playing":
+            self.view = "now_playing"
+            return ""
+        if item.kind == "note":
+            return ""
+        if item.kind == "setting":
+            return await self._activate_setting(item)
+        if item.kind == "room":
+            return await self._select_room(item.ref["room_id"])
+        if item.kind == "preset":
+            return await self._recall(int(item.ref["slot"]))
+        if screen.container_id == "menu:queue":
+            await self.backend.play_queue_index(self._require_room(), screen.cursor)
+            await self.refresh_playback()
+            self.view = "now_playing"
+            return ""
+        if item.playable:
+            context = None
+            container = screen.container
+            if item.kind == "track" and container and container.kind in ("album", "playlist"):
+                context = container
+            await self.backend.play_item(self._require_room(), item, context, screen.cursor)
+            await self.refresh_playback()
+            self.view = "now_playing"
+            title = context.title if context else item.title
+            self.message(f"Playing {title}")
+            return f"Playing {title}"
+        if item.browsable:
+            await self.navigator.open(item)
+            self._focus_current_room()
+        return ""
+
+    async def _do_add(self, args: dict[str, Any]) -> str:
+        item = self._selected()
+        if item is None:
+            return ""
+        if self.navigator.current.container_id == "menu:queue":
+            self.message("Already in the queue")
+            return ""
+        if not item.playable or item.kind not in SAVABLE_KINDS:
+            return ""
+        await self.backend.add_item(self._require_room(), item)
+        await self.refresh_playback()
+        self.message(f"Added {item.title} to the queue")
+        return "Added"
+
+    async def _activate_setting(self, item: LibraryItem) -> str:
+        key = item.id.removeprefix("setting:")
+        if key == "display_mode":
+            self._set_mode(MODE_CYCLE[(MODE_CYCLE.index(self.mode) + 1) % len(MODE_CYCLE)])
+        elif key == "brightness":
+            current = self.store.state.brightness or self.config.display.brightness
+            nearest = min(
+                range(len(BRIGHTNESS_STEPS)), key=lambda i: abs(BRIGHTNESS_STEPS[i] - current)
+            )
+            self.store.update(brightness=BRIGHTNESS_STEPS[(nearest + 1) % len(BRIGHTNESS_STEPS)])
+        elif key == "clock_date":
+            self.store.update(clock_show_date=not self._clock_show_date())
+        elif key == "shuffle":
+            await self._do_shuffle({})
+        elif key == "repeat":
+            await self._do_repeat({})
+        await self.navigator.reload()
+        return ""
+
+    # Rooms and presets -----------------------------------------------------------------
+
+    async def _select_room(self, room_id: str) -> str:
+        room = next((r for r in self.rooms if r.id == room_id), None)
+        if room is None:
+            raise BackendError("That room is no longer available")
+        self.room_id = room_id
+        self.store.update(room=room_id)
+        self.playback = None
+        await self.refresh_playback()
+        if self.view == "menu" and self.navigator.current.container_id == "menu:rooms":
+            await self.navigator.reload()
+        self.message(f"Room: {room.name}")
+        return room.name
+
+    async def _do_select_room(self, args: dict[str, Any]) -> str:
+        return await self._select_room(str(args["room_id"]))
+
+    def _slot(self, args: dict[str, Any]) -> int:
+        slot = int(args["slot"])
+        if not 1 <= slot <= PRESET_SLOTS:
+            raise ValueError(f"preset slot must be 1 to {PRESET_SLOTS}")
+        return slot
+
+    async def _recall(self, slot: int) -> str:
+        saved = self.store.get_preset(slot)
+        if not saved:
+            self.message(f"Preset {slot % 10} is empty")
+            return "Empty"
+        if saved.get("backend") != self.backend.name:
+            self.message(f"Preset {slot % 10} was saved in {saved.get('backend')} mode")
+            return "Wrong backend"
+        item = LibraryItem.from_dict(saved["item"])
+        await self.backend.play_item(self._require_room(), item)
+        await self.refresh_playback()
+        self.view = "now_playing"
+        self.message(f"Preset {slot % 10}: {item.title}")
+        return item.title
+
+    async def _do_preset_recall(self, args: dict[str, Any]) -> str:
+        return await self._recall(self._slot(args))
+
+    async def _do_preset_save(self, args: dict[str, Any]) -> str:
+        slot = self._slot(args)
+        item = self._selected()
+        if item is None or not item.playable or item.kind not in SAVABLE_KINDS:
+            item = await self.backend.current_item(self._require_room())
+        if item is None:
+            self.message("This can't be saved as a preset")
+            return "Not savable"
+        self.store.set_preset(
+            slot,
+            {
+                "item": item.to_dict(),
+                "backend": self.backend.name,
+                "saved_at": datetime.now(self._tz).isoformat(timespec="seconds"),
+            },
+        )
+        if self.view == "menu" and self.navigator.current.container_id == "menu:presets":
+            await self.navigator.reload()
+        self.message(f"Preset {slot % 10} saved: {item.title}")
+        return item.title
+
+    # Snapshot --------------------------------------------------------------------------
+
+    def snapshot(self) -> dict[str, Any]:
+        room = self.current_room()
+        display = self.config.display
+        playback = self.playback.to_dict() if self.playback else None
+        if playback:
+            playback["track"]["art_url"] = display_art(playback["track"]["art_url"])
+        menu = self.navigator.view() if self.view == "menu" else None
+        if menu:
+            for entry in menu["items"]:
+                entry["art_url"] = display_art(entry["art_url"])
+        return {
+            "type": "state",
+            "view": self.view,
+            "mode": self.mode,
+            "standby": self.standby,
+            "brightness": self.brightness(),
+            "clock": {
+                "timezone": self.timezone,
+                "h24": display.clock_24h,
+                "show_date": self._clock_show_date(),
+            },
+            "room": room.to_dict() if room else None,
+            "rooms": [r.to_dict() for r in self.rooms],
+            "playback": playback,
+            "menu": menu,
+            "overlay": self.overlay,
+            "connection": {**self.connection, "backend": self.backend.name},
+            "presets": {
+                str(slot): (LibraryItem.from_dict(p["item"]).title if p else None)
+                for slot in range(1, PRESET_SLOTS + 1)
+                for p in [self.store.get_preset(slot)]
+            },
+            "volume_maximum": self.config.volume.maximum,
+            "resolution": display.resolution,
+            "resolutions": {k: list(v) for k, v in RESOLUTIONS.items()},
+            "server_time": time.time(),
+        }
+
+    def diagnostics(self) -> dict[str, Any]:
+        return {
+            **self.backend.diagnostics(),
+            "connection": self.connection,
+            "room_id": self.room_id,
+            "rooms": [r.to_dict() for r in self.rooms],
+            "subscribers": len(self._subscribers),
+            "timezone": self.timezone,
+            "poll_interval": self.config.sonos.poll_interval,
+        }

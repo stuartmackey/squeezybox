@@ -1,0 +1,166 @@
+"""Configuration loaded from a hand-edited TOML file.
+
+The application never writes this file. Values changed through the interface live in
+the runtime state store (see ``store.py``).
+"""
+
+from __future__ import annotations
+
+import logging
+import tomllib
+from dataclasses import dataclass, field, fields
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger(__name__)
+
+RESOLUTIONS: dict[str, tuple[int, int]] = {
+    "1920x515": (1920, 515),
+    "1920x480": (1920, 480),
+    "1480x320": (1480, 320),
+    "1280x400": (1280, 400),
+}
+
+DISPLAY_MODES = ("classic", "artwork", "minimal")
+
+DEFAULT_KEYS: dict[str, str] = {
+    " ": "play_pause",
+    "Enter": "play",
+    "a": "add",
+    "ArrowRight": "into",
+    "ArrowLeft": "back",
+    "Escape": "back",
+    "ArrowUp": "up",
+    "ArrowDown": "down",
+    "+": "volume_up",
+    "=": "volume_up",
+    "-": "volume_down",
+    "m": "mute",
+    "n": "next",
+    "p": "previous",
+    "h": "home",
+    "b": "browse",
+    "f": "favourites",
+    "q": "queue",
+    "r": "rooms",
+    "d": "display_mode",
+    "c": "standby",
+    "i": "now_playing",
+}
+
+
+@dataclass
+class ServerConfig:
+    host: str = "127.0.0.1"
+    port: int = 8080
+    lan: bool = False
+
+    @property
+    def bind_host(self) -> str:
+        return "0.0.0.0" if self.lan else self.host
+
+
+@dataclass
+class SonosConfig:
+    mode: str = "mock"  # "mock" or "real"
+    preferred_room: str = ""
+    discovery_timeout: float = 5.0
+    manual_ips: list[str] = field(default_factory=list)
+    poll_interval: float = 3.0
+    artwork_hosts: list[str] = field(
+        default_factory=lambda: ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
+    )
+
+
+@dataclass
+class DisplayConfig:
+    resolution: str = "1920x515"
+    mode: str = "artwork"
+    timezone: str = ""  # empty means the operating system timezone
+    clock_24h: bool = True
+    clock_show_date: bool = False
+    brightness: float = 1.0
+    night_brightness: float = 0.35
+    night_start: str = "22:30"
+    night_end: str = "07:00"
+    inactivity_timeout: float = 30.0
+    standby_timeout: float = 300.0
+    standby_pauses_playback: bool = False
+    overlay_seconds: float = 2.0
+
+
+@dataclass
+class VolumeConfig:
+    step: int = 2
+    maximum: int = 60  # 0 disables the limit
+
+
+@dataclass
+class InputConfig:
+    preset_hold_seconds: float = 2.0
+    double_press_seconds: float = 0.3
+    long_press_seconds: float = 1.0
+    keys: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_KEYS))
+
+
+@dataclass
+class Config:
+    server: ServerConfig = field(default_factory=ServerConfig)
+    sonos: SonosConfig = field(default_factory=SonosConfig)
+    display: DisplayConfig = field(default_factory=DisplayConfig)
+    volume: VolumeConfig = field(default_factory=VolumeConfig)
+    input: InputConfig = field(default_factory=InputConfig)
+    state_path: Path = Path("state.json")
+
+    def validate(self) -> None:
+        if self.sonos.mode not in ("mock", "real"):
+            raise ValueError(f"sonos.mode must be 'mock' or 'real', not {self.sonos.mode!r}")
+        if self.display.resolution not in RESOLUTIONS:
+            raise ValueError(f"display.resolution must be one of {sorted(RESOLUTIONS)}")
+        if self.display.mode not in DISPLAY_MODES:
+            raise ValueError(f"display.mode must be one of {DISPLAY_MODES}")
+        if not 0 <= self.volume.maximum <= 100:
+            raise ValueError("volume.maximum must be between 0 and 100")
+        if not 1 <= self.volume.step <= 20:
+            raise ValueError("volume.step must be between 1 and 20")
+        for name in ("brightness", "night_brightness"):
+            value = getattr(self.display, name)
+            if not 0.05 <= value <= 1.0:
+                raise ValueError(f"display.{name} must be between 0.05 and 1.0")
+
+
+def _apply(section: Any, values: dict[str, Any], prefix: str) -> None:
+    known = {f.name: f for f in fields(section)}
+    for key, value in values.items():
+        if key not in known:
+            log.warning("Ignoring unknown config key %s.%s", prefix, key)
+            continue
+        current = getattr(section, key)
+        if key == "keys" and isinstance(value, dict):
+            merged = dict(current)
+            merged.update({str(k): str(v) for k, v in value.items()})
+            value = merged
+        elif isinstance(current, bool):
+            value = bool(value)
+        elif isinstance(current, float):
+            value = float(value)
+        elif isinstance(current, int):
+            value = int(value)
+        setattr(section, key, value)
+
+
+def load_config(path: Path | None) -> Config:
+    config = Config()
+    if path is not None and path.exists():
+        with path.open("rb") as handle:
+            data = tomllib.load(handle)
+        for section_name in ("server", "sonos", "display", "volume", "input"):
+            if section_name in data:
+                _apply(getattr(config, section_name), data[section_name], section_name)
+        if "state_path" in data:
+            config.state_path = Path(data["state_path"])
+        log.info("Loaded configuration from %s", path)
+    elif path is not None:
+        log.info("No configuration file at %s; using defaults", path)
+    config.validate()
+    return config

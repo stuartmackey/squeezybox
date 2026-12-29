@@ -1,0 +1,55 @@
+"""The single vocabulary of actions shared by every input method.
+
+Keyboard, browser controls, the infrared remote and the rotary encoder all translate
+their events into these actions, which the controller dispatches.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class Action(StrEnum):
+    PLAY_PAUSE = "play_pause"
+    PLAY = "play"  # play the selected item (replace queue)
+    ADD = "add"  # add the selected item to the queue
+    INTO = "into"
+    BACK = "back"
+    UP = "up"
+    DOWN = "down"
+    VOLUME_UP = "volume_up"
+    VOLUME_DOWN = "volume_down"
+    MUTE = "mute"
+    NEXT = "next"
+    PREVIOUS = "previous"
+    HOME = "home"
+    BROWSE = "browse"
+    FAVOURITES = "favourites"
+    QUEUE = "queue"
+    ROOMS = "rooms"
+    DISPLAY_MODE = "display_mode"
+    STANDBY = "standby"
+    NOW_PLAYING = "now_playing"
+    PRESET_RECALL = "preset_recall"  # arg: slot 1-10
+    PRESET_SAVE = "preset_save"  # arg: slot 1-10
+    SHUFFLE = "shuffle"
+    REPEAT = "repeat"
+    # Used by the development page and settings rather than remote buttons.
+    SELECT_ROOM = "select_room"  # arg: room_id
+    SET_DISPLAY_MODE = "set_display_mode"  # arg: mode
+    SET_BRIGHTNESS = "set_brightness"  # arg: value 0.05-1.0
+    SEEK = "seek"  # arg: seconds
+
+
+# Keys that only wake the display from standby, without acting.
+WAKE_ONLY = frozenset({Action.UP, Action.DOWN, Action.INTO, Action.BACK, Action.PLAY})
+
+# Actions that may repeat while a key is held.
+REPEATABLE = frozenset({Action.VOLUME_UP, Action.VOLUME_DOWN, Action.UP, Action.DOWN})
+
+
+def preset_slot_for_key(key: str) -> int | None:
+    """Number keys 1-9 are presets 1-9; 0 is preset 10."""
+    if len(key) == 1 and key.isdigit():
+        return 10 if key == "0" else int(key)
+    return None

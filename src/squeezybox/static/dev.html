@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Squeezybox development</title>
+  <link rel="stylesheet" href="/static/css/dev.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Squeezybox</h1>
+    <span id="backend-badge" class="badge">…</span>
+    <span id="conn" class="conn">Connecting</span>
+    <span class="spacer"></span>
+    <a href="/display" target="_blank" rel="noopener">Open display</a>
+  </header>
+
+  <main>
+    <section class="preview-wrap">
+      <div id="preview" class="preview">
+        <iframe id="frame" title="Display preview" tabindex="0"></iframe>
+      </div>
+      <div class="preview-controls">
+        <label>Resolution
+          <select id="res"></select>
+        </label>
+        <label>Display mode
+          <select id="mode">
+            <option value="artwork">B: Album artwork</option>
+            <option value="classic">A: Classic</option>
+            <option value="minimal">C: Minimal</option>
+          </select>
+        </label>
+        <label class="grow">Brightness <output id="bright-out"></output>
+          <input id="bright" type="range" min="0.05" max="1" step="0.05">
+        </label>
+        <span class="hint">Keyboard works when this page or the preview has focus.</span>
+      </div>
+    </section>
+
+    <section class="panel remote-panel">
+      <h2>Remote</h2>
+      <div class="remote">
+        <div class="row">
+          <button data-action="standby" class="small">Standby</button>
+          <button data-action="home" class="small">Home</button>
+          <button data-action="now_playing" class="small">Now playing</button>
+        </div>
+        <div class="row">
+          <button data-action="browse" class="small">Browse</button>
+          <button data-action="favourites" class="small">Favourites</button>
+          <button data-action="queue" class="small">Queue</button>
+          <button data-action="rooms" class="small">Rooms</button>
+        </div>
+        <div class="dpad">
+          <button data-action="up" class="up" aria-label="Up">▲</button>
+          <button data-action="back" class="left" aria-label="Back">◀</button>
+          <button data-action="play" class="centre">Play</button>
+          <button data-action="into" class="right" aria-label="Into">▶</button>
+          <button data-action="down" class="down" aria-label="Down">▼</button>
+        </div>
+        <div class="row">
+          <button data-action="add">Add</button>
+          <button data-action="previous">⏮</button>
+          <button data-action="play_pause">⏯</button>
+          <button data-action="next">⏭</button>
+        </div>
+        <div class="row">
+          <button data-action="volume_down" data-repeat>Vol −</button>
+          <button data-action="mute">Mute</button>
+          <button data-action="volume_up" data-repeat>Vol +</button>
+        </div>
+        <div class="numpad" id="numpad"></div>
+        <p class="hint">Number keys: tap to play a preset, hold for 2 seconds to save one.</p>
+        <div class="row">
+          <button data-action="display_mode" class="small">Display</button>
+          <button data-action="shuffle" class="small">Shuffle</button>
+          <button data-action="repeat" class="small">Repeat</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel knob-panel">
+      <h2>Volume knob</h2>
+      <div id="knob" class="knob" role="slider" aria-label="Simulated volume knob" tabindex="-1"><div class="knob-mark"></div></div>
+      <p class="hint">Drag round to turn. Click: play/pause. Double click: next. Hold: standby.</p>
+      <div id="knob-log" class="knob-log"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Now playing</h2>
+      <dl id="meta" class="meta"></dl>
+    </section>
+
+    <section class="panel">
+      <h2>Rooms <button id="rediscover" class="small inline">Rediscover</button></h2>
+      <ul id="rooms" class="rooms"></ul>
+      <div id="mock-tools" class="mock-tools">
+        <h3>Simulate</h3>
+        <div class="row">
+          <button data-mock="toggle_offline" class="small">Toggle offline</button>
+          <button data-mock="next" class="small">Sonos app: next</button>
+          <button data-mock="pause" class="small">Sonos app: pause</button>
+          <button data-mock="play" class="small">Sonos app: play</button>
+          <button data-mock="volume" class="small">Sonos app: volume</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Presets</h2>
+      <ol id="presets" class="presets"></ol>
+    </section>
+
+    <section class="panel">
+      <h2>Diagnostics</h2>
+      <pre id="diag" class="diag"></pre>
+    </section>
+  </main>
+  <script type="module" src="/static/js/dev.js"></script>
+</body>
+</html>

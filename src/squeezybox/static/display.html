@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Squeezybox</title>
+  <link rel="stylesheet" href="/static/css/display.css">
+</head>
+<body>
+  <div id="stage" class="stage">
+    <!-- Now Playing: Mode B (artwork) and Mode C (minimal) share this layout -->
+    <section id="np" class="screen np">
+      <div class="np-art"><img id="np-art-img" alt=""><div class="np-art-none"></div></div>
+      <div class="np-body">
+        <div class="np-top">
+          <span id="np-room" class="np-room"></span>
+          <span id="np-status" class="np-status"></span>
+        </div>
+        <div class="marquee np-title"><div class="marquee-track"><span id="np-title"></span></div></div>
+        <div class="marquee np-artist"><div class="marquee-track"><span id="np-artist"></span></div></div>
+        <div class="marquee np-album"><div class="marquee-track"><span id="np-album"></span></div></div>
+        <div class="np-progress" id="np-progress">
+          <span id="np-elapsed" class="np-time"></span>
+          <div class="np-bar"><div id="np-bar-fill" class="np-bar-fill"></div></div>
+          <span id="np-remaining" class="np-time np-time-remaining"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mode A: classic two-line dot-matrix display -->
+    <section id="classic" class="screen classic">
+      <div class="classic-top">
+        <div class="classic-clip"><canvas id="classic-line1"></canvas></div>
+        <canvas id="classic-time"></canvas>
+      </div>
+      <div class="classic-clip classic-main"><div id="classic-scroll" class="classic-scroll"><canvas id="classic-line2"></canvas></div></div>
+      <div class="classic-progress"><div id="classic-progress-fill"></div></div>
+    </section>
+
+    <section id="menu" class="screen menu">
+      <div class="menu-art"><img id="menu-art-img" alt=""></div>
+      <div class="menu-body">
+        <div class="menu-header">
+          <span id="menu-crumb" class="menu-crumb"></span>
+          <span id="menu-pos" class="menu-pos"></span>
+        </div>
+        <div id="menu-list" class="menu-list"></div>
+      </div>
+    </section>
+
+    <!-- Mode D: standby clock -->
+    <section id="clock" class="screen clock">
+      <canvas id="clock-time"></canvas>
+      <canvas id="clock-date"></canvas>
+    </section>
+
+    <!-- Mode E: volume overlay, and short messages -->
+    <section id="overlay" class="overlay">
+      <div id="ov-volume" class="ov-volume">
+        <div class="ov-label">Volume</div>
+        <div id="ov-number" class="ov-number"></div>
+        <div id="ov-segments" class="ov-segments"></div>
+        <div id="ov-note" class="ov-note"></div>
+      </div>
+      <div id="ov-message" class="ov-message"></div>
+    </section>
+
+    <div id="dimmer" class="dimmer"></div>
+    <div id="offline" class="offline">Reconnecting</div>
+  </div>
+  <script type="module" src="/static/js/display.js"></script>
+</body>
+</html>

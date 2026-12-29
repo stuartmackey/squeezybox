@@ -1,0 +1,274 @@
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from squeezybox.core import Controller, in_night_window
+from squeezybox.store import Store
+
+LIVING = "RINCON_MOCK_LIVING"
+STUDY = "RINCON_MOCK_STUDY"
+
+
+async def press(controller, *actions):
+    result = None
+    for action in actions:
+        result = await controller.dispatch(action)
+    return result
+
+
+async def test_starts_on_a_coordinator_without_changing_playback(controller):
+    assert controller.room_id == LIVING
+    assert controller.playback.state == "playing"
+    assert controller.view == "now_playing"
+    assert controller.connection["ok"]
+
+
+async def test_unknown_action(controller):
+    assert not (await controller.dispatch("explode"))["ok"]
+
+
+async def test_menu_navigation_remembers_position(controller):
+    await press(controller, "home")
+    assert controller.view == "menu"
+    assert controller.navigator.current.selected.title == "Now Playing"
+    await press(controller, "down", "into")  # Music Library
+    assert controller.navigator.current.title == "Music Library"
+    await press(controller, "down", "down", "into")  # Genres
+    assert controller.navigator.current.title == "Genres"
+    await press(controller, "back")
+    assert controller.navigator.current.selected.title == "Genres"
+    await press(controller, "back")
+    assert controller.navigator.current.selected.title == "Music Library"
+    await press(controller, "back")
+    assert controller.view == "now_playing"
+
+
+async def test_cursor_stops_at_ends(controller):
+    await press(controller, "home", "up")
+    assert controller.navigator.current.cursor == 0
+    for _ in range(20):
+        await press(controller, "down")
+    assert controller.navigator.current.cursor == 7
+
+
+async def test_play_track_in_album_queues_album(controller):
+    await press(controller, "browse", "down", "into")  # Albums
+    screen = controller.navigator.current
+    titles = [i.title for i in screen.items]
+    for _ in range(titles.index("Ten")):
+        await press(controller, "down")
+    await press(controller, "into")  # tracks of Ten
+    for _ in range(4):
+        await press(controller, "down")
+    result = await press(controller, "play")
+    assert result["message"] == "Playing Ten"
+    assert controller.view == "now_playing"
+    assert controller.playback.track.title == "Black"
+    assert controller.playback.queue_length == 11
+    assert controller.overlay["text"] == "Playing Ten"
+
+
+async def test_add_keeps_current_track(controller):
+    before = controller.playback
+    await press(controller, "browse", "down", "into")  # Albums, cursor on first album
+    await press(controller, "add")
+    assert controller.view == "menu"
+    assert controller.playback.track.title == before.track.title
+    assert controller.playback.queue_length > before.queue_length
+    assert controller.overlay["text"].startswith("Added")
+
+
+async def test_volume_overlay_and_limit(controller, config):
+    config.volume.maximum = 30
+    await press(controller, "volume_up")
+    assert controller.overlay["kind"] == "volume"
+    for _ in range(10):
+        await press(controller, "volume_up")
+    assert controller.playback.volume == 30
+    assert controller.overlay["at_limit"]
+    await press(controller, "volume_down")
+    assert controller.playback.volume == 28
+
+
+async def test_mute_toggles(controller):
+    await press(controller, "mute")
+    assert controller.playback.muted and controller.overlay["muted"]
+    await press(controller, "mute")
+    assert not controller.playback.muted
+
+
+async def test_play_pause_and_backend_errors_become_messages(controller):
+    await press(controller, "play_pause")
+    assert controller.playback.state == "paused"
+    await controller.dispatch("select_room", {"room_id": "RINCON_MOCK_BEDROOM"})
+    result = await press(controller, "play_pause")
+    assert not result["ok"]
+    assert "not responding" in controller.overlay["text"]
+
+
+async def test_room_selection_persists(controller, config):
+    await controller.dispatch("select_room", {"room_id": STUDY})
+    assert controller.playback.source == "spotify"
+    assert Store(config.state_path).state.room == STUDY
+
+
+async def test_rooms_menu_highlights_selected_room(controller):
+    await press(controller, "rooms")
+    assert controller.navigator.current.selected.ref["room_id"] == LIVING
+
+
+async def test_room_chosen_from_preferred_name(config, backend, clock, noon):
+    config.sonos.preferred_room = "study"
+    controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=noon)
+    await controller.start(background=False)
+    assert controller.room_id == STUDY
+
+
+async def test_preset_save_from_menu_and_recall(controller, config):
+    await press(controller, "favourites", "down")  # BBC Radio 6 Music
+    result = await controller.dispatch("preset_save", {"slot": 2})
+    assert result["message"] == "BBC Radio 6 Music"
+    assert controller.overlay["text"] == "Preset 2 saved: BBC Radio 6 Music"
+    assert controller.playback.source == "library"  # saving does not play
+    await controller.dispatch("preset_recall", {"slot": 2})
+    assert controller.playback.source == "radio"
+    assert controller.view == "now_playing"
+    assert Store(config.state_path).get_preset(2)["backend"] == "mock"
+
+
+async def test_preset_save_from_now_playing_and_slot_ten(controller):
+    await controller.dispatch("preset_save", {"slot": 10})
+    assert controller.overlay["text"] == "Preset 0 saved: So What"
+    assert controller.snapshot()["presets"]["10"] == "So What"
+
+
+async def test_empty_preset_and_invalid_slot(controller):
+    await controller.dispatch("preset_recall", {"slot": 4})
+    assert controller.overlay["text"] == "Preset 4 is empty"
+    assert not (await controller.dispatch("preset_recall", {"slot": 11}))["ok"]
+
+
+async def test_spotify_cannot_be_saved(controller):
+    await controller.dispatch("select_room", {"room_id": STUDY})
+    await controller.dispatch("preset_save", {"slot": 1})
+    assert controller.overlay["text"] == "This can't be saved as a preset"
+
+
+async def test_standby_wake_rules(controller):
+    await press(controller, "standby")
+    assert controller.standby
+    # Navigation keys only wake.
+    await press(controller, "down")
+    assert not controller.standby and controller.view == "now_playing"
+    # Other keys wake and act.
+    await press(controller, "standby", "play_pause")
+    assert not controller.standby
+    assert controller.playback.state == "paused"
+
+
+async def test_standby_does_not_pause_by_default(controller, config):
+    await press(controller, "standby")
+    assert controller.playback.state == "playing"
+    await press(controller, "standby")  # wakes
+    config.display.standby_pauses_playback = True
+    await press(controller, "standby")
+    assert controller.playback.state == "paused"
+
+
+async def test_automatic_standby_after_stopped_period(controller, clock, config):
+    await press(controller, "play_pause")  # pause
+    clock.advance(config.display.standby_timeout - 1)
+    controller.tick()
+    assert not controller.standby
+    clock.advance(2)
+    controller.tick()
+    assert controller.standby
+
+
+async def test_no_automatic_standby_while_playing(controller, clock, config):
+    clock.advance(config.display.standby_timeout * 3)
+    await controller.refresh_playback()
+    controller.tick()
+    assert not controller.standby
+
+
+async def test_wakes_when_playback_starts_elsewhere(controller, backend):
+    await press(controller, "play_pause", "standby")
+    assert controller.standby
+    await backend.simulate_external(LIVING, "play")
+    await controller.refresh_playback()
+    assert not controller.standby
+
+
+async def test_inactivity_returns_to_now_playing(controller, clock, config):
+    await press(controller, "browse")
+    clock.advance(config.display.inactivity_timeout + 1)
+    controller.tick()
+    assert controller.view == "now_playing"
+
+
+async def test_display_mode_cycles_and_persists(controller, config):
+    modes = [(await press(controller, "display_mode"))["message"] for _ in range(3)]
+    assert modes == ["classic", "minimal", "artwork"]
+    await press(controller, "display_mode")
+    assert Store(config.state_path).state.display_mode == "classic"
+
+
+async def test_settings_menu_changes_values(controller):
+    await press(controller, "home")
+    for _ in range(7):
+        await press(controller, "down")
+    await press(controller, "into")  # Settings
+    assert controller.navigator.current.title == "Settings"
+    await press(controller, "play")  # Display: cycles mode
+    assert controller.mode == "classic"
+    assert controller.navigator.current.selected.subtitle == "Classic"
+
+
+async def test_queue_menu_jumps_to_track(controller):
+    await press(controller, "queue", "down", "down", "play")
+    assert controller.playback.queue_position == 2
+    assert controller.playback.track.title == "Blue in Green"
+
+
+async def test_snapshot_is_complete(controller):
+    snap = controller.snapshot()
+    for key in (
+        "view",
+        "mode",
+        "standby",
+        "brightness",
+        "clock",
+        "room",
+        "playback",
+        "overlay",
+        "connection",
+        "presets",
+        "resolution",
+    ):
+        assert key in snap
+    assert snap["connection"]["backend"] == "mock"
+    assert snap["playback"]["track"]["art_url"] == "/art/mock/kind-of-blue.svg"
+
+
+async def test_external_art_routed_through_proxy(controller):
+    controller.playback.track.art_url = "http://192.168.5.40:1400/getaa?u=x"
+    url = controller.snapshot()["playback"]["track"]["art_url"]
+    assert url.startswith("/art/proxy?url=http%3A%2F%2F192.168.5.40")
+
+
+def test_night_window():
+    tz = ZoneInfo("Europe/London")
+    at = lambda h, m: datetime(2026, 1, 1, h, m, tzinfo=tz)  # noqa: E731
+    assert in_night_window(at(23, 0), "22:30", "07:00")
+    assert in_night_window(at(6, 59), "22:30", "07:00")
+    assert not in_night_window(at(7, 0), "22:30", "07:00")
+    assert not in_night_window(at(12, 0), "22:30", "07:00")
+    assert in_night_window(at(13, 0), "12:00", "14:00")
+
+
+async def test_night_brightness(config, backend, clock):
+    night = lambda: datetime(2026, 1, 1, 23, 30, tzinfo=ZoneInfo("Europe/London"))  # noqa: E731
+    controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=night)
+    assert controller.brightness() == config.display.night_brightness

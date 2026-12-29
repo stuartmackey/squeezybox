@@ -1,0 +1,95 @@
+# Architecture and decisions
+
+## Overview
+
+```text
+ keyboard (browser) ─┐
+ /dev remote, knob ──┤                         ┌── MockBackend (simulated)
+ infrared (M5) ──────┼─► actions ─► Controller ┤
+ rotary encoder (M5) ┘      ▲          │       └── SocoBackend (real speakers)
+                            │          ▼
+                        WebSocket   snapshot ─► /display, /dev
+```
+
+* **One action vocabulary** (`inputs/actions.py`). Every input method produces the same
+  actions, so the infrared remote and encoder will need only a translation layer.
+* **The server owns all state** (`core.py`): selected room, view, menu stack, standby,
+  overlays, timers. The browser display is a thin renderer of state snapshots, so the
+  physical display, the `/dev` preview and an iPad always agree, and hardware inputs that
+  arrive on the server need no browser involvement.
+* **Backends behind one interface** (`sonos/backend.py`). The mock and SoCo backends are
+  interchangeable; the controller never sees SoCo objects. Library items carry an opaque
+  `ref` that only their backend interprets (for SoCo, the DIDL metadata), which is also
+  what presets store.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `config.py` | Hand-edited TOML configuration, validated at start. Never written. |
+| `store.py` | Runtime state (room, presets, display mode, brightness, known speakers) as JSON. |
+| `core.py` | Controller: action dispatch, timers, synchronisation, snapshots. |
+| `navigation.py` | Menu stack with remembered cursors and lazy, paged loading. |
+| `sonos/mock.py` | Simulated system: rooms, a group, Spotify Connect, radio, offline speaker. |
+| `sonos/controller.py` | SoCo backend: playback, transport, group volume, queueing. |
+| `sonos/discovery.py` | Read-only discovery and topology. |
+| `sonos/library.py` | Library index, favourites and queue browsing. |
+| `inputs/` | Actions, keyboard map, press/hold/double-press logic, hardware stubs. |
+| `api/` | FastAPI routes, WebSocket, origin checks, artwork proxy. |
+| `static/` | Display and development pages, dot-matrix renderer, bundled font. |
+
+## Decisions
+
+**Polling now, events later.** SoCo's asyncio event support needs `aiohttp`, which is not
+installed with SoCo, and event callbacks are blocked by the development machine's
+firewall anyway. The controller polls the selected room every 3 seconds (about five small
+UPnP requests) and after every action. The display interpolates elapsed time locally, so
+progress is smooth between polls. Events can be added later to cut latency and traffic;
+polling stays as the fallback.
+
+**Discovery that survives a firewall.** SSDP first; then configured and remembered
+addresses; then a read-only scan of port 1400 on the local network with a 2 second timeout
+(SoCo's default 0.5 seconds missed speakers on Wi-Fi). Speakers found are remembered so
+later starts skip the scan.
+
+**Group volume with a limit.** Volume actions use the group's relative volume, preserving
+each speaker's balance. The limit caps increases only; it never lowers a volume someone
+else set.
+
+**Play replaces, Add appends.** As on the original Squeezebox. Playing a track from an album
+or playlist queues the whole container from that track.
+
+**Presets follow Squeezebox Server 7.4.** Ten per controller, separate from favourites;
+tap to play, hold to save the highlighted item or the current item. Saved presets record
+which backend made them, so mock presets are not sent to real speakers.
+
+**Artwork through a proxy.** The display only loads artwork from the server. The proxy
+accepts discovered speaker addresses on port 1400 and configured HTTPS hosts, refuses
+SVG, limits size and caches in memory.
+
+**Security model.** Localhost by default; `--lan` for the network. No login, which suits a
+home appliance. State-changing requests must be same-origin (checked on POST and on the
+WebSocket) and POST bodies must be JSON, which blocks cross-site form submissions.
+
+**Rendering.** Sizes derive from one unit (a hundredth of the panel height) so all four
+resolutions share a layout. The stage renders at the panel's exact resolution and is
+scaled to the window. Dot-matrix text uses a bundled 5x7 font drawn on canvas with round
+dots; it is drawn once per change and scrolled with CSS transforms, which the compositor
+handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn statically.
+
+**Fonts.** Nunito (SIL Open Font License), bundled. The dot-matrix font is part of the
+code, so no licence questions arise.
+
+## Hardware assumptions (Milestone 5)
+
+* **Infrared:** a 38kHz receiver on a GPIO pin, decoded by the kernel (`gpio-ir`) and read
+  as an evdev device. Scancodes map to actions in configuration; number keys use
+  `HoldDetector`.
+* **Encoder:** read through the kernel `rotary-encoder` and `gpio-keys` overlays as evdev
+  devices, through `RotaryDecoder` and `EncoderButton`. A single press waits about 300ms
+  to rule out a double press.
+* **Display:** Chromium in kiosk mode on `/display`. Some bar panels are natively portrait
+  and need rotating at the compositor or kernel level. Brightness is software dimming
+  unless the panel supports DDC/CI.
+* **Enclosure:** the knob sits beside the panel on the acrylic front; tinted acrylic hides
+  the IPS panel's grey black level.

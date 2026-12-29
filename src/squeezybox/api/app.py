@@ -1,0 +1,196 @@
+"""HTTP and WebSocket interface.
+
+* ``/display``: the appliance display (kiosk page).
+* ``/dev``: development page with preview, virtual remote and diagnostics.
+* ``/ws``: state snapshots out, actions in.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from ..config import Config
+from ..core import Controller
+from ..inputs.actions import REPEATABLE
+from ..inputs.keyboard import build_keymap
+from ..sonos.mock import MockBackend
+from .artwork import ArtworkError, ArtworkProxy
+
+log = logging.getLogger(__name__)
+
+STATIC = Path(__file__).resolve().parent.parent / "static"
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+def origin_allowed(origin: str | None, host: str | None) -> bool:
+    """Reject cross-origin browser requests. Non-browser clients send no Origin."""
+    if origin is None:
+        return True
+    if not host:
+        return False
+    try:
+        parts = urlsplit(origin)
+    except ValueError:
+        return False
+    return parts.scheme in ("http", "https") and parts.netloc.lower() == host.lower()
+
+
+def create_app(config: Config, controller: Controller) -> FastAPI:
+    proxy = ArtworkProxy(controller.backend.trusted_artwork_hosts, config.sonos.artwork_hosts)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        await controller.start()
+        log.info("Squeezybox ready (%s backend)", controller.backend.name)
+        yield
+        await controller.stop()
+        await proxy.close()
+
+    app = FastAPI(title="Squeezybox", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.controller = controller
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    def check_origin(request: Request) -> None:
+        if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
+            raise HTTPException(403, "Cross-origin request refused")
+
+    async def json_body(request: Request) -> dict[str, Any]:
+        check_origin(request)
+        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+            raise HTTPException(415, "Expected application/json")
+        try:
+            body = await request.json()
+        except ValueError:
+            raise HTTPException(400, "Invalid JSON") from None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "Expected a JSON object")
+        return body
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> RedirectResponse:
+        return RedirectResponse("/dev")
+
+    @app.get("/display", include_in_schema=False)
+    async def display() -> FileResponse:
+        return FileResponse(STATIC / "display.html", headers=NO_CACHE)
+
+    @app.get("/dev", include_in_schema=False)
+    async def dev() -> FileResponse:
+        return FileResponse(STATIC / "dev.html", headers=NO_CACHE)
+
+    @app.get("/api/state")
+    async def state() -> dict[str, Any]:
+        return controller.snapshot()
+
+    @app.get("/api/keymap")
+    async def keymap() -> dict[str, Any]:
+        return {
+            "keys": build_keymap(config.input.keys),
+            "repeatable": sorted(a.value for a in REPEATABLE),
+            "preset_hold_seconds": config.input.preset_hold_seconds,
+        }
+
+    @app.get("/api/diagnostics")
+    async def diagnostics() -> dict[str, Any]:
+        return controller.diagnostics()
+
+    @app.post("/api/action")
+    async def action(request: Request) -> JSONResponse:
+        body = await json_body(request)
+        name = body.get("action")
+        args = body.get("args") or {}
+        if not isinstance(name, str) or not isinstance(args, dict):
+            raise HTTPException(400, "Expected {action: string, args: object}")
+        result = await controller.dispatch(name, args)
+        return JSONResponse(result, status_code=200 if result["ok"] else 422)
+
+    @app.post("/api/rediscover")
+    async def rediscover(request: Request) -> dict[str, Any]:
+        check_origin(request)
+        await controller.refresh_rooms(rediscover=True)
+        await controller.refresh_playback()
+        return {"rooms": [r.to_dict() for r in controller.rooms]}
+
+    @app.post("/api/dev/mock")
+    async def mock_tools(request: Request) -> dict[str, Any]:
+        """Development helpers that only exist for the mock backend."""
+        body = await json_body(request)
+        backend = controller.backend
+        if not isinstance(backend, MockBackend):
+            raise HTTPException(409, "Only available in mock mode")
+        room_id = str(body.get("room_id") or controller.room_id)
+        tool = body.get("tool")
+        if tool == "toggle_offline":
+            room = next((r for r in controller.rooms if r.id == room_id), None)
+            if room is None:
+                raise HTTPException(404, "Unknown room")
+            backend.set_online(room_id, not room.online)
+            await controller.refresh_rooms()
+        elif tool in ("next", "pause", "play", "volume"):
+            await backend.simulate_external(room_id, tool)
+        else:
+            raise HTTPException(400, "Unknown tool")
+        await controller.refresh_playback()
+        controller.changed()
+        return {"ok": True}
+
+    @app.get("/art/mock/{key}.svg", include_in_schema=False)
+    async def mock_art(key: str) -> Response:
+        backend = controller.backend
+        svg = backend.artwork_svg(key) if isinstance(backend, MockBackend) else None
+        if svg is None:
+            raise HTTPException(404, "No artwork")
+        return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+
+    @app.get("/art/proxy", include_in_schema=False)
+    async def art_proxy(url: str) -> Response:
+        try:
+            body, content_type = await proxy.fetch(url)
+        except ArtworkError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        return Response(body, media_type=content_type, headers={"Cache-Control": "max-age=86400"})
+
+    @app.websocket("/ws")
+    async def websocket(ws: WebSocket) -> None:
+        if not origin_allowed(ws.headers.get("origin"), ws.headers.get("host")):
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        queue = controller.subscribe()
+
+        async def sender() -> None:
+            while True:
+                await ws.send_json(await queue.get())
+
+        send_task = asyncio.create_task(sender())
+        try:
+            while True:
+                message = await ws.receive_json()
+                if not isinstance(message, dict):
+                    continue
+                name, args = message.get("action"), message.get("args") or {}
+                if isinstance(name, str) and isinstance(args, dict):
+                    result = await controller.dispatch(name, args)
+                    await ws.send_json({"type": "result", "id": message.get("id"), **result})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        except ValueError:
+            log.info("Closing WebSocket after invalid message")
+        finally:
+            controller.unsubscribe(queue)
+            send_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await send_task
+
+    return app

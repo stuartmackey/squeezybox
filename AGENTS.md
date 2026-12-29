@@ -1,0 +1,66 @@
+# Squeezybox: notes for coding agents
+
+A Squeezebox-inspired controller for the owner's Sonos system, to run on a Raspberry Pi 4
+with an ultra-wide display, an infrared remote and one volume knob. Full brief:
+`docs/project-spec.md`. Design decisions: `docs/architecture.md`. Visual reference:
+`docs/mock-up.png`.
+
+## Status
+
+* Milestone 1 (visual prototype on mock speakers): done.
+* Milestone 2 (live Sonos): discovery, live playback display, artwork, polling sync and
+  explicit transport and volume controls are implemented. Verified read-only against the
+  real system. Transport, volume and queueing on real speakers have not yet been tried.
+* Milestone 3 (library browsing and play on real speakers): browsing implemented and read
+  successfully; playing library items and favourites on real speakers is unverified.
+* Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
+
+## Commands
+
+```sh
+uv sync
+uv run squeezybox            # mock speakers, http://localhost:8080/dev
+uv run squeezybox --real     # real speakers
+uv run pytest
+uv run ruff check src tests && uv run ruff format src tests
+```
+
+## Rules that must not be broken
+
+* Never modify the Raspberry Pi's services, Samba, music files, GPIO or OS configuration.
+  Do not deploy to the Pi unless the owner explicitly asks. A browser-only performance test
+  on the Pi is allowed during Milestone 1 only with the owner's permission each time.
+* Never automatically start playback, change volume, regroup rooms, or clear or replace a
+  queue. Discovery and initial connection are read-only. Changes only follow a user action.
+* Tests use the mock backend and must never touch the network.
+* Do not change firewall rules; report and document instead.
+* Do not hardcode speaker names or addresses.
+* Speak British English in user-facing text. No long dashes.
+
+## Design rules
+
+* All inputs produce actions from `inputs/actions.py`; all logic lives in `core.py`.
+  The browser renders snapshots and holds no application logic.
+* Backends implement `sonos/backend.py`. Blocking SoCo calls run in `asyncio.to_thread`.
+* `config.toml` is hand-edited only; runtime changes go to `store.py`.
+* Visual style: black background, turquoise text (`#83FFFA`, `#55C9C5`, `#317E7B`),
+  restrained glow, no cards, rounded panels, gradients, sidebars or permanent buttons on
+  the display. Dot-matrix type for the clock and Classic mode; Nunito elsewhere.
+* Sizes in display CSS use `--u` (a hundredth of the panel height).
+* Keep glow and animation cheap enough for Chromium on a Raspberry Pi 4.
+
+## Key behaviour
+
+* Enter plays the selected item (replacing the queue); `A` adds it; Right opens.
+* Presets: keys 1 to 9 and 0 (preset 10). Tap plays; hold 2 seconds saves the highlighted
+  item, or the current item from Now Playing.
+* Volume controls change group volume and never exceed `volume.maximum`.
+* Standby clock after `standby_timeout` without playback; navigation keys only wake,
+  other keys wake and act; playback starting elsewhere wakes the display.
+
+## Environment notes
+
+* The development machine runs `ufw`, which drops SSDP replies; discovery falls back to a
+  port 1400 scan and remembers speakers in `state.json`.
+* The real system (December 2026): one Sonos Era 100, "Living Room". Library is served
+  from the Pi's Samba share.

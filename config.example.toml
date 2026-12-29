@@ -1,0 +1,64 @@
+# Squeezybox configuration. Copy to config.toml and edit.
+# The application never writes to this file; values changed through the interface
+# (selected room, presets, display mode, brightness) live in the runtime state file.
+
+state_path = "state.json"
+
+[server]
+host = "127.0.0.1"
+port = 8080
+# Listen on the local network (needed for an iPad, and for the finished appliance).
+# Anyone on the network can then control playback. Same as the --lan flag.
+lan = false
+
+[sonos]
+# "mock" for simulated speakers, "real" for your Sonos system.
+mode = "mock"
+# Room to select on first start, by name. Empty means the first available.
+preferred_room = ""
+discovery_timeout = 5.0
+# Speaker addresses to try when automatic discovery fails. Speakers found once are
+# remembered automatically, so this is rarely needed.
+manual_ips = []
+# Seconds between state reconciliation reads.
+poll_interval = 3.0
+# External hosts trusted for streaming-service artwork (HTTPS only).
+artwork_hosts = ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
+
+[display]
+# 1920x515 (12.6"), 1920x480 (8.8"), 1480x320 (11.9") or 1280x400 (7.9")
+resolution = "1920x515"
+# artwork (Mode B), classic (Mode A) or minimal (Mode C)
+mode = "artwork"
+# Empty means the operating system timezone.
+timezone = ""
+clock_24h = true
+clock_show_date = false
+brightness = 1.0
+night_brightness = 0.35
+night_start = "22:30"
+night_end = "07:00"
+# Seconds without a key press before a menu returns to Now Playing.
+inactivity_timeout = 30
+# Seconds without playback or key presses before the standby clock appears.
+standby_timeout = 300
+# Whether entering standby also pauses Sonos playback.
+standby_pauses_playback = false
+overlay_seconds = 2.0
+
+[volume]
+step = 2
+# Highest volume this controller will set (0 to 100). 0 disables the limit.
+maximum = 60
+
+[input]
+preset_hold_seconds = 2.0
+double_press_seconds = 0.3
+long_press_seconds = 1.0
+
+# Key bindings, merged over the defaults. Number keys are reserved for presets.
+# Actions: play_pause play add into back up down volume_up volume_down mute next
+# previous home browse favourites queue rooms display_mode standby now_playing
+# shuffle repeat
+[input.keys]
+# "s" = "shuffle"
