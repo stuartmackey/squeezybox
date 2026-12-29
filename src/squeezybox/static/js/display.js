@@ -8,6 +8,11 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const stage = $("stage");
 
+// Classic mode dot pitches, in --u. The text block is kept much wider than it is tall,
+// like the original Squeezebox's 320 x 32 display, leaving black above and below.
+const CLASSIC_PITCH = 3.0; // title
+const CLASSIC_SMALL = 1.5; // status line and time
+const CLASSIC_SUB = 1.75; // artist and album
 const COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b" };
 const SOURCE_NAMES = { spotify: "Spotify", radio: "Radio", line_in: "Line-in", tv: "TV", streaming: "Streaming" };
 const ICONS = {
@@ -95,9 +100,22 @@ function setMarquee(container, text) {
 
 // ---------- Rendering ----------
 
+let lastKeyAt = null;
+function acknowledgeKey(next) {
+  const at = next.keys_seen?.[0]?.at ?? null;
+  if (at === lastKeyAt) return;
+  const first = lastKeyAt === null && state === null;
+  lastKeyAt = at;
+  if (first || at === null) return;
+  const dot = $("ack");
+  dot.classList.add("on");
+  setTimeout(() => dot.classList.remove("on"), 120);
+}
+
 function onState(next) {
   const firstState = state === null;
   const resolutionChanged = state?.resolution !== next.resolution;
+  acknowledgeKey(next);
   state = next;
   if (firstState || resolutionChanged) applySize();
   renderAll();
@@ -187,35 +205,52 @@ function renderNowPlaying() {
   $("np-progress").classList.toggle("hidden", !showProgress);
 }
 
+// The original's status line: "NOW PLAYING (4 OF 13)", "PAUSED", or the room when idle.
+function classicStatus(pb) {
+  if (!pb?.online) return roomLabel().toUpperCase();
+  const label = { playing: "NOW PLAYING", paused: "PAUSED" }[pb.state];
+  if (!label) return roomLabel().toUpperCase();
+  const count = pb.source === "library" && pb.queue_position >= 0 && pb.queue_length > 1
+    ? ` (${pb.queue_position + 1} OF ${pb.queue_length})` : "";
+  const source = SOURCE_NAMES[pb.source] && pb.source !== "library" ? ` - ${SOURCE_NAMES[pb.source].toUpperCase()}` : "";
+  return label + count + source;
+}
+
 function renderClassic() {
   const pb = state.playback;
   const text = trackText();
-  const line1 = [text.artist, text.album].filter(Boolean).join(" - ") || roomLabel();
-  const key = `${line1}|${text.title}|${size.w}|${size.h}`;
+  const line1 = classicStatus(pb);
+  const position = pb?.online && pb.source === "library" && pb.queue_position >= 0 ? `${pb.queue_position + 1}. ` : "";
+  const title = position + (text.title || "");
+  const line3 = [text.artist, text.album].filter(Boolean).join(" - ");
+  const key = `${line1}|${title}|${line3}|${size.w}|${size.h}`;
   const timed = pb?.online && pb.track.duration > 0;
   $("classic").classList.toggle("no-progress", !timed);
   $("classic-time").style.visibility = timed ? "visible" : "hidden";
   if (key === lastClassic) return;
   lastClassic = key;
   const ps = pixelScale();
-  renderDots($("classic-line1"), line1, { pitch: unit * 2.1, color: COLORS.secondary, scale: ps, glow: 0.4 });
+  renderDots($("classic-line1"), line1, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 });
+  // Our panel is taller than the original's, so the artist and album get a line of their own.
+  renderDots($("classic-line3"), line3, { pitch: unit * CLASSIC_SUB, color: COLORS.secondary, scale: ps, glow: 0.4 });
 
   const scroller = $("classic-scroll");
   scroller.classList.remove("scrolling");
   scroller.querySelectorAll("canvas:not(#classic-line2)").forEach((c) => c.remove());
   const main = $("classic-line2");
-  const { width } = renderDots(main, text.title, { pitch: unit * 6, color: COLORS.primary, scale: ps });
+  const pitch = unit * CLASSIC_PITCH;
+  const { width } = renderDots(main, title, { pitch, color: COLORS.primary, scale: ps });
   const clipWidth = size.w - unit * 12;
   if (width > clipWidth) {
     const copy = document.createElement("canvas");
     copy.width = main.width;
     copy.height = main.height;
-    copy.style.cssText = main.style.cssText + `;margin-left:${unit * 16}px`;
+    copy.style.cssText = main.style.cssText + `;margin-left:${pitch * 3}px`;
     copy.getContext("2d").drawImage(main, 0, 0);
     scroller.append(copy);
-    const distance = width + unit * 16;
+    const distance = width + pitch * 3;
     scroller.style.setProperty("--distance", `${-distance}px`);
-    scroller.style.setProperty("--duration", `${distance / (unit * 13) / 0.82}s`);
+    scroller.style.setProperty("--duration", `${distance / (pitch * 2.6)}s`); // about 2.6 dot columns a second
     scroller.classList.add("scrolling");
   }
 }
@@ -352,11 +387,11 @@ function tick() {
     $("np-remaining").textContent = `-${formatTime(pb.track.duration - elapsed)}`;
   } else if (screen === "classic") {
     $("classic-progress-fill").style.setProperty("--progress", `${fraction * 100}%`);
-    const t = formatTime(elapsed);
+    const t = `-${formatTime(Math.max(0, pb.track.duration - elapsed))}`;
     const canvas = $("classic-time");
     if (canvas.dataset.text !== t + size.h) {
       canvas.dataset.text = t + size.h;
-      renderDots(canvas, t, { pitch: unit * 2.1, color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
+      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
     }
   }
 }

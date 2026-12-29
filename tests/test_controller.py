@@ -44,12 +44,12 @@ async def test_menu_navigation_remembers_position(controller):
     assert controller.view == "now_playing"
 
 
-async def test_cursor_stops_at_ends(controller):
+async def test_cursor_wraps_at_ends(controller):
     await press(controller, "home", "up")
-    assert controller.navigator.current.cursor == 0
-    for _ in range(20):
+    assert controller.navigator.current.cursor == 7  # wrapped from the top to the bottom
+    for _ in range(9):
         await press(controller, "down")
-    assert controller.navigator.current.cursor == 7
+    assert controller.navigator.current.cursor == 0
 
 
 async def test_play_track_in_album_queues_album(controller):
@@ -292,3 +292,33 @@ async def test_dedicated_play_and_pause_never_toggle(controller):
     assert controller.playback.state == "paused"
     await press(controller, "resume", "resume")
     assert controller.playback.state == "playing"
+
+
+async def test_play_on_now_playing_resumes(controller):
+    await press(controller, "pause")
+    assert controller.view == "now_playing"
+    await press(controller, "play")
+    assert controller.playback.state == "playing"
+
+
+async def test_brightness_steps_down_and_wraps(controller):
+    seen = []
+    for _ in range(5):
+        await press(controller, "brightness")
+        seen.append(controller.store.state.brightness)
+    assert seen == [0.7, 0.45, 0.25, 1.0, 0.7]
+
+
+async def test_up_or_down_on_now_playing_opens_menu(controller):
+    assert controller.view == "now_playing"
+    await press(controller, "down")
+    assert controller.view == "menu"
+
+
+async def test_menu_wraps_round_when_fully_loaded(controller):
+    await press(controller, "home")
+    total = controller.navigator.current.total
+    await press(controller, "up")
+    assert controller.navigator.current.cursor == total - 1
+    await press(controller, "down")
+    assert controller.navigator.current.cursor == 0

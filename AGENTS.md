@@ -54,7 +54,8 @@ uv run ruff check src tests && uv run ruff format src tests
 
 ## Key behaviour
 
-* Enter plays the selected item (replacing the queue); `A` adds it; Right opens.
+* Enter plays the selected item (replacing the queue); `A` adds it; Right opens. Play on
+  Now Playing resumes. Holding Back (Left) for a second goes home. Lists wrap round.
 * Presets: keys 1 to 9 and 0 (preset 10). Tap plays; hold 2 seconds saves the highlighted
   item, or the current item from Now Playing.
 * Volume controls change group volume and never exceed `volume.maximum`.
@@ -71,6 +72,10 @@ uv run ruff check src tests && uv run ruff format src tests
   (`vc4-hdmi-0`), read by `inputs/evdev.py`. The TV keeps its volume buttons and sends
   CEC "pause" for both Play and Pause, so that key toggles. Channel up and down are not
   forwarded (they change the TV's source), so the TV remote cannot set Sonos volume.
+* Infrared: the Argon case's receiver is enabled on the Pi with
+  `dtoverlay=gpio-ir,gpio_pin=23` (added by the owner; backup `config.txt.before-ir`).
+  `inputs/lirc.py` reads `/dev/lirc0` raw and decodes NEC, as enabling kernel decoders
+  needs root. The owner's Squeezebox remote is old and sometimes fails to transmit.
 * SSH to the Pi uses the dedicated key `~/.ssh/squeezybox_pi`
   (`ssh -i ~/.ssh/squeezybox_pi -o IdentitiesOnly=yes stuart@192.168.5.73`).
 * The development machine runs `ufw`, which drops SSDP replies; discovery falls back to a

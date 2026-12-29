@@ -612,6 +612,13 @@ class Controller:
         self.store.update(brightness=round(value, 2))
         return f"{round(value * 100)}%"
 
+    async def _do_brightness(self, args: dict[str, Any]) -> str:
+        """Step down through brightness levels, wrapping round to full."""
+        levels = (1.0, 0.7, 0.45, 0.25)
+        current = self.store.state.brightness or self.config.display.brightness
+        lower = [level for level in levels if level < current - 0.01]
+        return await self._do_set_brightness({"value": lower[0] if lower else levels[0]})
+
     async def _do_standby(self, args: dict[str, Any]) -> str:
         # Waking is handled in dispatch; reaching here means entering standby.
         self.standby = True
@@ -630,11 +637,15 @@ class Controller:
     async def _do_up(self, args: dict[str, Any]) -> str:
         if self.view == "menu":
             await self.navigator.move(-1)
+        else:
+            await self._show_menu()  # from Now Playing, Up and Down open the menu
         return ""
 
     async def _do_down(self, args: dict[str, Any]) -> str:
         if self.view == "menu":
             await self.navigator.move(+1)
+        else:
+            await self._show_menu()
         return ""
 
     async def _do_back(self, args: dict[str, Any]) -> str:
@@ -661,6 +672,8 @@ class Controller:
         return ""
 
     async def _do_play(self, args: dict[str, Any]) -> str:
+        if self.view == "now_playing":
+            return await self._do_resume(args)  # as on the original Squeezebox
         item = self._selected()
         if item is None:
             return ""

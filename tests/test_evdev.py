@@ -85,3 +85,18 @@ async def test_cec_play_pause_stop_buttons(clock):
         remote.handle_key(code, 1)
     await settle()
     assert [a for a, _ in rec.actions] == ["resume", "play_pause", "pause"]
+
+
+async def test_holding_back_goes_home(clock):
+    rec = Recorder()
+    remote = EvdevInput("test", rec.dispatch, rec.record, clock=clock)
+    remote.handle_key(158, 1)  # back, held
+    clock.advance(1.1)
+    remote.poll_holds()
+    remote.handle_key(158, 0)
+    remote.handle_key(158, 1)  # back, tapped
+    clock.advance(0.2)
+    remote.handle_key(158, 0)
+    remote.poll_holds()
+    await settle()
+    assert [a for a, _ in rec.actions] == ["back", "home", "back"]

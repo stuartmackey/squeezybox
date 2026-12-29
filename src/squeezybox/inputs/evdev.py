@@ -29,6 +29,7 @@ EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit Linux
 EV_KEY = 1
 EVIOCGRAB = 0x40044590
 RETRY_SECONDS = 5.0
+HOME_HOLD_SECONDS = 1.0  # holding Back (Left) goes to the home menu, as on the original
 
 # Linux key codes (input-event-codes.h) for buttons found on TV and media remotes.
 KEY_NAMES: dict[int, str] = {
@@ -128,6 +129,7 @@ class EvdevInput:
         self._task: asyncio.Task[None] | None = None
         self._held: dict[int, float] = {}  # preset slot -> press time
         self._fired: set[int] = set()
+        self._back_since: float | None = None
         self._pending: set[asyncio.Task[Any]] = set()
 
     async def start(self) -> None:
@@ -198,11 +200,13 @@ class EvdevInput:
 
     def handle_key(self, code: int, value: int) -> None:
         """value: 1 press, 0 release, 2 auto-repeat."""
-        name = KEY_NAMES.get(code, f"KEY_{code}")
+        self.handle_named(KEY_NAMES.get(code, f"KEY_{code}"), value, f"evdev:{code}")
+
+    def handle_named(self, name: str, value: int, code: str) -> None:
         slot = PRESET_KEYS.get(name)
         if slot is not None:
             if value == 1:
-                self.record(name, f"evdev:{code}", "preset")
+                self.record(name, code, "preset")
                 self._held[slot] = self.clock()
                 self._fired.discard(slot)
             elif value == 0 and slot in self._held:
@@ -212,14 +216,21 @@ class EvdevInput:
             return
         action = self.keymap.get(name)
         if value == 1:
-            self.record(name, f"evdev:{code}", action)
+            self.record(name, code, action)
             if action:
                 self._fire(action)
+            if action == Action.BACK:
+                self._back_since = self.clock()
         elif value == 2 and action and Action(action) in REPEATABLE:
             self._fire(action)
+        elif value == 0 and action == Action.BACK:
+            self._back_since = None
 
     def poll_holds(self) -> None:
         now = self.clock()
+        if self._back_since is not None and now - self._back_since >= HOME_HOLD_SECONDS:
+            self._back_since = None
+            self._fire(Action.HOME)
         for slot, pressed in list(self._held.items()):
             if slot not in self._fired and now - pressed >= self.hold_seconds:
                 self._fired.add(slot)

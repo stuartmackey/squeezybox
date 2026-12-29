@@ -221,39 +221,43 @@ body {
 /* ---------- Classic (Mode A) ---------- */
 
 .classic {
-  padding: calc(var(--u) * 5) calc(var(--u) * 6);
+  padding: calc(var(--u) * 6) calc(var(--u) * 6);
   display: flex;
   flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--u) * 3);
 }
 
+/* Status line, as on the original: "NOW PLAYING (4 OF 13)", then a progress bar and the
+   remaining time on the right. */
 .classic-top {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: calc(var(--u) * 8);
+  align-items: center;
+  gap: calc(var(--u) * 4);
 }
 
 .classic-clip { overflow: hidden; min-width: 0; flex: 1; }
-.classic-main { margin-top: auto; }
+.classic-main, .classic-sub { flex: 0 0 auto; }
 .classic-scroll { display: inline-block; white-space: nowrap; will-change: transform; }
-.classic-scroll canvas { display: inline-block; vertical-align: top; }
+/* More specific than ".classic canvas" below, so the loop copy stays on the same line. */
+.classic .classic-scroll canvas { display: inline-block; vertical-align: top; }
 .classic-scroll.scrolling { animation: marquee var(--duration, 10s) linear infinite; }
 
 .classic canvas { display: block; }
 
 .classic-progress {
-  margin-top: calc(var(--u) * 3);
-  height: calc(var(--u) * 1.2);
-  background-image: radial-gradient(circle, var(--track) 40%, transparent 45%);
-  background-size: calc(var(--u) * 1.6) 100%;
-  position: relative;
+  flex: 0 0 auto;
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 3.2);
+  border: calc(var(--u) * 0.45) solid var(--secondary, #55c9c5);
+  padding: calc(var(--u) * 0.5);
+  box-sizing: border-box;
+  opacity: 0.9;
 }
 
 .classic-progress div {
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(circle, var(--active) 40%, transparent 45%);
-  background-size: calc(var(--u) * 1.6) 100%;
+  height: 100%;
+  background: var(--secondary, #55c9c5);
   clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
 }
 
@@ -379,7 +383,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--u) * 4);
+  gap: calc(var(--u) * 3);
 }
 
 .clock canvas { display: block; }
@@ -474,6 +478,22 @@ body {
 .overlay:not(.message) .ov-message { display: none; }
 
 /* ---------- Brightness and connection ---------- */
+
+/* A small dot that blinks when a remote button is received, so a press that changes
+   nothing on screen is still visibly acknowledged. */
+.ack {
+  position: absolute;
+  right: calc(var(--u) * 1.6);
+  bottom: calc(var(--u) * 1.6);
+  width: calc(var(--u) * 1.4);
+  height: calc(var(--u) * 1.4);
+  border-radius: 50%;
+  background: var(--secondary);
+  opacity: 0;
+  transition: opacity 350ms ease-out;
+  pointer-events: none;
+}
+.ack.on { opacity: 0.85; transition: none; }
 
 .dimmer {
   position: absolute;

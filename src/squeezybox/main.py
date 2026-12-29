@@ -80,6 +80,18 @@ def main(argv: list[str] | None = None) -> None:
                 hold_seconds=config.input.preset_hold_seconds,
             )
         )
+    for device in config.input.ir_devices:
+        from .inputs.lirc import LircInput
+
+        controller.inputs.append(
+            LircInput(
+                device,
+                controller.dispatch,
+                controller.record_key,
+                keymap=config.input.device_keys,
+                hold_seconds=config.input.preset_hold_seconds,
+            )
+        )
     app = create_app(config, controller)
 
     host = config.server.bind_host

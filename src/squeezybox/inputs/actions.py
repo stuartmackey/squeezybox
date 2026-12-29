@@ -30,6 +30,7 @@ class Action(StrEnum):
     QUEUE = "queue"
     ROOMS = "rooms"
     DISPLAY_MODE = "display_mode"
+    BRIGHTNESS = "brightness"  # step through brightness levels
     STANDBY = "standby"
     NOW_PLAYING = "now_playing"
     PRESET_RECALL = "preset_recall"  # arg: slot 1-10

@@ -111,7 +111,9 @@ class Navigator:
         await self.ensure_loaded()
         target = screen.cursor + delta
         if target < 0 or target >= screen.total:
-            return False
+            if len(screen.items) < screen.total or screen.total < 2:
+                return False  # a long list not yet loaded in full: stop at the end
+            target %= screen.total  # wrap round, as the original Squeezebox did
         if target >= len(screen.items) - WINDOW and len(screen.items) < screen.total:
             await self._load(screen, len(screen.items))
         screen.cursor = min(target, len(screen.items) - 1)

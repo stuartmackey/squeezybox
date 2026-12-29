@@ -38,6 +38,7 @@ state_path = "/home/$USER/squeezybox/state.json"
 mode = "real"
 [input]
 devices = ["vc4-hdmi-0"]
+ir_devices = ["/dev/lirc0"]
 EOF
     fi
     echo "Installed: $(.venv/bin/python -c "import squeezybox, sys; print(sys.version.split()[0])")"
@@ -59,7 +60,7 @@ start() {
     if [ -f server.pid ] && kill -0 "$(cat server.pid)" 2>/dev/null; then
       echo "Server already running"
     else
-      nohup .venv/bin/squeezybox --config config.toml > server.log 2>&1 &
+      nohup .venv/bin/squeezybox --config config.toml >> server.log 2>&1 &
       echo $! > server.pid
       for i in $(seq 1 60); do
         curl -s -m 1 -o /dev/null http://127.0.0.1:8080/api/state && break

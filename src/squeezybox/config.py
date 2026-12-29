@@ -123,6 +123,10 @@ class InputConfig:
     devices: list[str] = field(default_factory=list)
     # Overrides for remote buttons on those devices, e.g. KEY_RED = "favourites".
     device_keys: dict[str, str] = field(default_factory=dict)
+    # Raw infrared receivers (decoded here, NEC remotes such as the Squeezebox remote),
+    # for example "/dev/lirc0". Unknown buttons appear on /dev as IR_0x...; map them in
+    # device_keys.
+    ir_devices: list[str] = field(default_factory=list)
 
 
 @dataclass
