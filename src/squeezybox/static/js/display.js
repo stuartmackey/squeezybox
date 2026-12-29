@@ -26,6 +26,9 @@ let lastMenuKey = "";
 let lastClock = "";
 let lastClassic = "";
 
+watchArt("np-art-img", () => $("np").classList.add("no-art"));
+watchArt("menu-art-img", (img) => (img.style.visibility = "hidden"));
+
 const showOnline = (online) => $("offline").classList.toggle("active", !online);
 const conn = params.has("demo")
   ? new DemoConnection(onState, showOnline, params)
@@ -132,6 +135,21 @@ function trackText() {
   return { title: t.title || "Unknown track", artist: t.artist, album: t.album };
 }
 
+// Artwork that failed to load is remembered, so later renders show the placeholder
+// instead of re-showing a broken image.
+const failedArt = new Set();
+function artOrEmpty(url) {
+  return url && !failedArt.has(url) ? url : "";
+}
+function watchArt(id, onFail) {
+  const img = $(id);
+  img.addEventListener("error", () => {
+    const src = img.getAttribute("src");
+    if (src) failedArt.add(src);
+    onFail(img);
+  });
+}
+
 function roomLabel() {
   const room = state.room;
   if (!room) return "";
@@ -149,7 +167,7 @@ function renderNowPlaying() {
   setMarquee(document.querySelector(".np-artist"), text.artist || "");
   setMarquee(document.querySelector(".np-album"), text.album || "");
 
-  const art = pb?.online ? pb.track.art_url : "";
+  const art = artOrEmpty(pb?.online ? pb.track.art_url : "");
   const img = $("np-art-img");
   if (art) {
     if (img.getAttribute("src") !== art) img.src = art;
@@ -159,7 +177,6 @@ function renderNowPlaying() {
     np.classList.add("no-art");
   }
   np.classList.toggle("hide-art", minimal && !art);
-  img.onerror = () => np.classList.add("no-art");
 
   $("np-room").textContent = roomLabel();
   const status = pb?.online ? pb.state : "";
@@ -215,10 +232,12 @@ function renderMenu() {
   const menuEl = $("menu");
   menuEl.classList.toggle("no-art", !withArt);
   const img = $("menu-art-img");
-  if (withArt && selected?.art_url) {
-    if (img.getAttribute("src") !== selected.art_url) img.src = selected.art_url;
+  const selectedArt = artOrEmpty(selected?.art_url);
+  if (withArt && selectedArt) {
+    if (img.getAttribute("src") !== selectedArt) img.src = selectedArt;
     img.style.visibility = "visible";
   } else {
+    img.removeAttribute("src");
     img.style.visibility = "hidden";
   }
 

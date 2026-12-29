@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,7 @@ from ..inputs.actions import REPEATABLE
 from ..inputs.keyboard import build_keymap
 from ..sonos.mock import MockBackend
 from .artwork import ArtworkError, ArtworkProxy
+from .lookup import ArtworkLookup
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +50,12 @@ def origin_allowed(origin: str | None, host: str | None) -> bool:
 
 def create_app(config: Config, controller: Controller) -> FastAPI:
     proxy = ArtworkProxy(controller.backend.trusted_artwork_hosts, config.sonos.artwork_hosts)
+    lookup = (
+        ArtworkLookup(config.state_path.parent / "artwork-cache")
+        if config.sonos.artwork_lookup and controller.backend.name == "real"
+        else None
+    )
+    speaker_misses: dict[str, float] = {}  # artwork URLs the speaker had none for
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -56,6 +64,8 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         yield
         await controller.stop()
         await proxy.close()
+        if lookup:
+            await lookup.close()
 
     app = FastAPI(title="Squeezybox", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.controller = controller
@@ -154,12 +164,27 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
 
     @app.get("/art/proxy", include_in_schema=False)
-    async def art_proxy(url: str) -> Response:
-        try:
-            body, content_type = await proxy.fetch(url)
-        except ArtworkError as exc:
-            raise HTTPException(exc.status, str(exc)) from None
-        return Response(body, media_type=content_type, headers={"Cache-Control": "max-age=86400"})
+    async def art_proxy(url: str, artist: str = "", album: str = "") -> Response:
+        cache = {"Cache-Control": "max-age=86400"}
+        failure: ArtworkError | None = None
+        if time.monotonic() - speaker_misses.get(url, -3600.0) < 3600:
+            failure = ArtworkError(404, "No artwork")
+        else:
+            try:
+                body, content_type = await proxy.fetch(url)
+                return Response(body, media_type=content_type, headers=cache)
+            except ArtworkError as exc:
+                failure = exc
+                if exc.status == 403:
+                    raise HTTPException(403, str(exc)) from None
+                speaker_misses[url] = time.monotonic()
+                if len(speaker_misses) > 500:
+                    speaker_misses.pop(next(iter(speaker_misses)))
+        if lookup and artist and album:
+            found = await lookup.find(artist, album)
+            if found:
+                return Response(found[0], media_type=found[1], headers=cache)
+        raise HTTPException(failure.status, str(failure))
 
     @app.websocket("/ws")
     async def websocket(ws: WebSocket) -> None:

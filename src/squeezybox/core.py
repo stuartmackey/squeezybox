@@ -37,10 +37,17 @@ SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
 
 
-def display_art(url: str) -> str:
-    """Route external artwork through the backend's proxy; local paths pass through."""
+def display_art(url: str, artist: str = "", album: str = "") -> str:
+    """Route external artwork through the backend's proxy; local paths pass through.
+
+    With an artist and album, the proxy can look the artwork up online if the speaker
+    has none.
+    """
     if url.startswith(("http://", "https://")):
-        return "/art/proxy?url=" + quote(url, safe="")
+        link = "/art/proxy?url=" + quote(url, safe="")
+        if artist and album:
+            link += "&artist=" + quote(artist, safe="") + "&album=" + quote(album, safe="")
+        return link
     return url
 
 
@@ -803,11 +810,22 @@ class Controller:
         display = self.config.display
         playback = self.playback.to_dict() if self.playback else None
         if playback:
-            playback["track"]["art_url"] = display_art(playback["track"]["art_url"])
+            track = playback["track"]
+            library = playback.get("source") == "library"
+            track["art_url"] = display_art(
+                track["art_url"],
+                track["artist"] if library else "",
+                track["album"] if library else "",
+            )
         menu = self.navigator.view() if self.view == "menu" else None
         if menu:
             for entry in menu["items"]:
-                entry["art_url"] = display_art(entry["art_url"])
+                album = entry["kind"] == "album"
+                entry["art_url"] = display_art(
+                    entry["art_url"],
+                    entry.get("subtitle", "") if album else "",
+                    entry["title"] if album else "",
+                )
         return {
             "type": "state",
             "view": self.view,

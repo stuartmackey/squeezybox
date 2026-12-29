@@ -14,6 +14,8 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
   and queueing on real speakers have not yet been tried.
 * Milestone 3 (library browsing and play on real speakers): browsing implemented and read
   successfully; playing library items and favourites on real speakers is unverified.
+* Missing album artwork is looked up online (`api/lookup.py`: MusicBrainz and Cover Art
+  Archive, then iTunes), cached in `artwork-cache` beside `state.json`. Real speakers only.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
 
 ## Commands

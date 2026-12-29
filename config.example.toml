@@ -24,6 +24,9 @@ manual_ips = []
 poll_interval = 3.0
 # External hosts trusted for streaming-service artwork (HTTPS only).
 artwork_hosts = ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
+# Look up missing album artwork online (MusicBrainz, then iTunes). Sends artist and
+# album names only; results are cached beside state.json.
+artwork_lookup = true
 
 [display]
 # 1920x515 (12.6"), 1920x480 (8.8"), 1480x320 (11.9") or 1280x400 (7.9")

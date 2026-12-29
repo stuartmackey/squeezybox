@@ -85,6 +85,8 @@ class SonosConfig:
     artwork_hosts: list[str] = field(
         default_factory=lambda: ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
     )
+    # Look up missing album artwork online (MusicBrainz, then iTunes), real speakers only.
+    artwork_lookup: bool = True
 
 
 @dataclass
