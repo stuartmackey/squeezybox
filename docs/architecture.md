@@ -80,6 +80,25 @@ handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn st
 **Fonts.** Nunito (SIL Open Font License), bundled. The dot-matrix font is part of the
 code, so no licence questions arise.
 
+## Raspberry Pi performance (tested 29 December 2026)
+
+Measured on the Pi 4 with the display's demo mode (`/static/display.html?demo=artwork&fps=20`)
+in a 1920x515 Chromium window, drawn by the GPU (Broadcom V3D 4.2 through ANGLE):
+
+| Mode | Uncapped frame rate | Normal (30 Hz TV) | Frames over 50ms | Whole-Pi CPU, normal |
+|---|---|---|---|---|
+| Artwork, long title scrolling | 60 (compositor limit), p99 17.9ms | 30, steady | 0 | about 4% |
+| Classic dot-matrix, scrolling | 1,375 | 30, steady | 0 | about 5% |
+| Menu | 59 (compositor limit) | 30, steady | 0 | about 2% |
+| Clock | 59 (compositor limit) | 30, steady | 0 | about 2% |
+
+The current glow and scrolling are well within the Pi's capacity.
+
+**Chromium on the Pi needs `--password-store=basic`.** Without it, Chromium asks the
+desktop keyring for a key at start-up; GNOME Keyring then shows an unlock dialog on the
+screen and Chromium waits for it indefinitely (it never loads the page, and in headless
+mode it fails silently). The kiosk launch command must include this flag.
+
 ## Hardware assumptions (Milestone 5)
 
 * **Infrared:** a 38kHz receiver on a GPIO pin, decoded by the kernel (`gpio-ir`) and read
@@ -88,7 +107,7 @@ code, so no licence questions arise.
 * **Encoder:** read through the kernel `rotary-encoder` and `gpio-keys` overlays as evdev
   devices, through `RotaryDecoder` and `EncoderButton`. A single press waits about 300ms
   to rule out a double press.
-* **Display:** Chromium in kiosk mode on `/display`. Some bar panels are natively portrait
+* **Display:** Chromium in kiosk mode on `/display`, with `--password-store=basic`. Some bar panels are natively portrait
   and need rotating at the compositor or kernel level. Brightness is software dimming
   unless the panel supports DDC/CI.
 * **Enclosure:** the knob sits beside the panel on the acrylic front; tinted acrylic hides

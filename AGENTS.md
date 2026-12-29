@@ -60,6 +60,11 @@ uv run ruff check src tests && uv run ruff format src tests
 
 ## Environment notes
 
+* Raspberry Pi performance was tested on 29 December 2026: steady frame rate in every mode with
+  GPU rendering and about 5% CPU at most (see `docs/architecture.md`). Chromium on the Pi
+  must be started with `--password-store=basic`, or a keyring dialog blocks it.
+* SSH to the Pi uses the dedicated key `~/.ssh/squeezybox_pi`
+  (`ssh -i ~/.ssh/squeezybox_pi -o IdentitiesOnly=yes stuart@192.168.5.73`).
 * The development machine runs `ufw`, which drops SSDP replies; discovery falls back to a
   port 1400 scan and remembers speakers in `state.json`.
 * The real system (December 2026): one Sonos Era 100, "Living Room". Library is served

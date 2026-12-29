@@ -1,6 +1,7 @@
 // Appliance display: renders server state. Holds no application logic of its own.
 
 import { Connection, attachKeyboard, formatTime } from "./client.js";
+import { DemoConnection } from "./demo.js";
 import { render as renderDots } from "./dotmatrix.js";
 
 const $ = (id) => document.getElementById(id);
@@ -25,8 +26,11 @@ let lastMenuKey = "";
 let lastClock = "";
 let lastClassic = "";
 
-const conn = new Connection(onState, (online) => $("offline").classList.toggle("active", !online));
-attachKeyboard(window, (action, args) => conn.send(action, args));
+const showOnline = (online) => $("offline").classList.toggle("active", !online);
+const conn = params.has("demo")
+  ? new DemoConnection(onState, showOnline, params)
+  : new Connection(onState, showOnline);
+if (!params.has("demo")) attachKeyboard(window, (action, args) => conn.send(action, args));
 
 // ---------- Layout ----------
 
