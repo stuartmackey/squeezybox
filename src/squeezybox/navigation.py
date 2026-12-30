@@ -13,7 +13,7 @@ from typing import Any
 from .sonos.models import LibraryItem, Page
 
 PAGE_SIZE = 50
-WINDOW = 4  # items either side of the cursor sent to the display
+WINDOW = 8  # items either side of the cursor sent to the display (tall layouts show more)
 
 Loader = Callable[[str, int, int], Awaitable[Page]]
 

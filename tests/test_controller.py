@@ -322,3 +322,30 @@ async def test_menu_wraps_round_when_fully_loaded(controller):
     assert controller.navigator.current.cursor == total - 1
     await press(controller, "down")
     assert controller.navigator.current.cursor == 0
+
+
+async def test_up_next_lists_following_queue_items(controller, backend):
+    pb = controller.playback
+    assert pb.source == "library" and pb.queue_position + 1 < pb.queue_length
+    page = await backend.queue(LIVING, pb.queue_position + 1, 5)
+    assert [i["title"] for i in controller.up_next] == [i.title for i in page.items]
+    assert controller.snapshot()["up_next"] == controller.up_next
+
+
+async def test_up_next_follows_the_track_and_hides_with_shuffle(controller, backend):
+    await press(controller, "browse", "down", "into")  # Albums
+    await press(controller, "play")  # first album, from its first track
+    await controller.refresh_playback()
+    pb = controller.playback
+    assert pb.queue_position == 0 and pb.queue_length > 2
+    page = await backend.queue(LIVING, 1, 5)
+    assert [i["title"] for i in controller.up_next] == [i.title for i in page.items]
+
+    await press(controller, "next")
+    await controller.refresh_playback()
+    page = await backend.queue(LIVING, 2, 5)
+    assert [i["title"] for i in controller.up_next] == [i.title for i in page.items]
+
+    await backend.set_play_mode(LIVING, True, "none")
+    await controller.refresh_playback()
+    assert controller.up_next == []

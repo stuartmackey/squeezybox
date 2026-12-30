@@ -77,6 +77,12 @@ scaled to the window. Dot-matrix text uses a bundled 5x7 font drawn on canvas wi
 dots; it is drawn once per change and scrolled with CSS transforms, which the compositor
 handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn statically.
 
+**Tall screens.** `1920x1080` is for testing on a television. Screens narrower than
+2.5:1 take `--u` from the width instead (as if the panel were 1920 x 515), so type stays
+the same size and the extra height goes on bigger artwork, eleven menu rows instead of four
+and an "Up next" list of the next five queue items on Now Playing (artwork mode only;
+hidden with shuffle, as queue order is then not play order).
+
 **Fonts.** Nunito (SIL Open Font License), bundled. The dot-matrix font is part of the
 code, so no licence questions arise.
 

@@ -19,6 +19,7 @@ RESOLUTIONS: dict[str, tuple[int, int]] = {
     "1920x480": (1920, 480),
     "1480x320": (1480, 320),
     "1280x400": (1280, 400),
+    "1920x1080": (1920, 1080),  # a television, for testing before the panel arrives
 }
 
 DISPLAY_MODES = ("classic", "artwork", "minimal")

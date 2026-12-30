@@ -35,6 +35,7 @@ REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
 BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
+UP_NEXT_COUNT = 5  # queue items shown after the current track on tall layouts
 
 
 def display_art(url: str, artist: str = "", album: str = "") -> str:
@@ -100,6 +101,9 @@ class Controller:
         self.rooms: list[Room] = []
         self.room_id: str = ""
         self.playback: Playback | None = None
+        # The next few queue items, for layouts with room to show them.
+        self.up_next: list[dict[str, str]] = []
+        self._up_next_key: tuple[Any, ...] | None = None
         self.view = "now_playing"
         self.standby = False
         self.mode = store.state.display_mode or config.display.mode
@@ -238,6 +242,7 @@ class Controller:
         if not self.room_id:
             if self.playback is not None:
                 self.playback = None
+                self.up_next, self._up_next_key = [], None
                 self.changed()
             self.connection = {"ok": False, "message": "No Sonos rooms found"}
             return
@@ -262,8 +267,50 @@ class Controller:
                 self.standby = False
                 self.view = "now_playing"
         self.playback = playback
-        if self._playback_differs(previous, playback):
+        up_next_changed = await self._refresh_up_next(playback)
+        if up_next_changed or self._playback_differs(previous, playback):
             self.changed()
+
+    async def _refresh_up_next(self, playback: Playback) -> bool:
+        """Read the queue items after the current track, once per track change.
+
+        Read-only. With shuffle on, queue order is not play order, so nothing is shown.
+        Returns whether the list changed.
+        """
+        wanted = (
+            playback.online
+            and playback.source == "library"
+            and not playback.shuffle
+            and playback.queue_position >= 0
+            and playback.queue_position + 1 < playback.queue_length
+        )
+        key = (
+            (
+                playback.room_id,
+                playback.queue_position,
+                playback.queue_length,
+                playback.track.title,
+            )
+            if wanted
+            else None
+        )
+        if key == self._up_next_key:
+            return False
+        self._up_next_key = key
+        items: list[dict[str, str]] = []
+        if key is not None:
+            try:
+                page = await self.backend.queue(
+                    playback.room_id, playback.queue_position + 1, UP_NEXT_COUNT
+                )
+            except Exception as exc:
+                log.warning("Could not read the queue: %s", exc)
+                self._up_next_key = None  # try again next poll
+            else:
+                items = [{"title": i.title, "subtitle": i.subtitle} for i in page.items]
+        changed = items != self.up_next
+        self.up_next = items
+        return changed
 
     @staticmethod
     def _playback_differs(old: Playback | None, new: Playback) -> bool:
@@ -853,6 +900,7 @@ class Controller:
             "room": room.to_dict() if room else None,
             "rooms": [r.to_dict() for r in self.rooms],
             "playback": playback,
+            "up_next": self.up_next,
             "menu": menu,
             "overlay": self.overlay,
             "connection": {**self.connection, "backend": self.backend.name},

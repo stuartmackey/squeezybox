@@ -13,6 +13,12 @@ const stage = $("stage");
 const CLASSIC_PITCH = 3.0; // title
 const CLASSIC_SMALL = 1.5; // status line and time
 const CLASSIC_SUB = 1.75; // artist and album
+// Tall screens (a television) keep the strip panel's type size, set by the width, and use
+// the extra height for longer lists. Anything narrower than 2.5:1 counts as tall.
+const TALL_RATIO = 2.5;
+const PANEL_RATIO = 515 / 1920;
+// Menu rows shown above and below the highlighted one.
+const MENU_ROWS = { strip: [1, 2], tall: [4, 6] };
 const COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b" };
 const SOURCE_NAMES = { spotify: "Spotify", radio: "Radio", line_in: "Line-in", tv: "TV", streaming: "Streaming" };
 const ICONS = {
@@ -26,6 +32,7 @@ let size = { w: 1920, h: 515 };
 let resolutionOverride = params.get("res");
 let unit = 5.15;
 let scale = 1;
+let tall = false;
 let overlayTimer = null;
 let lastMenuKey = "";
 let lastClock = "";
@@ -48,7 +55,9 @@ function applySize() {
   const key = resolutionOverride || state?.resolution || "1920x515";
   const [w, h] = key.split("x").map(Number);
   size = { w, h };
-  unit = h / 100;
+  tall = w / h < TALL_RATIO;
+  unit = tall ? (w * PANEL_RATIO) / 100 : h / 100;
+  stage.classList.toggle("tall", tall);
   stage.style.width = `${w}px`;
   stage.style.height = `${h}px`;
   document.documentElement.style.setProperty("--u", `${unit}px`);
@@ -131,7 +140,10 @@ function renderAll() {
   const screen = activeScreen();
   for (const id of ["np", "classic", "menu", "clock"]) $(id).classList.toggle("active", id === screen);
   $("dimmer").style.opacity = String(1 - (state.brightness ?? 1));
-  if (screen === "np") renderNowPlaying();
+  if (screen === "np") {
+    renderNowPlaying();
+    renderUpNext();
+  }
   if (screen === "classic") renderClassic();
   if (screen === "menu") renderMenu();
   if (screen === "clock") renderClock(true);
@@ -205,6 +217,25 @@ function renderNowPlaying() {
   $("np-progress").classList.toggle("hidden", !showProgress);
 }
 
+function renderUpNext() {
+  const items = tall && state.mode === "artwork" ? state.up_next || [] : [];
+  const artist = state.playback?.track.artist || "";
+  $("np-next").classList.toggle("active", items.length > 0);
+  const key = JSON.stringify([items, artist]);
+  const list = $("np-next-list");
+  if (list.dataset.key === key) return;
+  list.dataset.key = key;
+  list.replaceChildren(
+    ...items.map((item) => {
+      const row = Object.assign(document.createElement("div"), { className: "np-next-row" });
+      row.append(Object.assign(document.createElement("span"), { className: "np-next-title", textContent: item.title }));
+      // The artist is shown only when it differs from the current track's, as on a compilation.
+      if (item.subtitle && item.subtitle !== artist) row.append(Object.assign(document.createElement("span"), { className: "np-next-sub", textContent: item.subtitle }));
+      return row;
+    }),
+  );
+}
+
 // The original's status line: "NOW PLAYING (4 OF 13)", "PAUSED", or the room when idle.
 function classicStatus(pb) {
   if (!pb?.online) return roomLabel().toUpperCase();
@@ -230,15 +261,16 @@ function renderClassic() {
   if (key === lastClassic) return;
   lastClassic = key;
   const ps = pixelScale();
-  renderDots($("classic-line1"), line1, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 });
+  const grow = tall ? 1.25 : 1;
+  renderDots($("classic-line1"), line1, { pitch: unit * CLASSIC_SMALL * grow, color: COLORS.secondary, scale: ps, glow: 0.4 });
   // Our panel is taller than the original's, so the artist and album get a line of their own.
-  renderDots($("classic-line3"), line3, { pitch: unit * CLASSIC_SUB, color: COLORS.secondary, scale: ps, glow: 0.4 });
+  renderDots($("classic-line3"), line3, { pitch: unit * CLASSIC_SUB * grow, color: COLORS.secondary, scale: ps, glow: 0.4 });
 
   const scroller = $("classic-scroll");
   scroller.classList.remove("scrolling");
   scroller.querySelectorAll("canvas:not(#classic-line2)").forEach((c) => c.remove());
   const main = $("classic-line2");
-  const pitch = unit * CLASSIC_PITCH;
+  const pitch = unit * CLASSIC_PITCH * grow;
   const { width } = renderDots(main, title, { pitch, color: COLORS.primary, scale: ps });
   const clipWidth = size.w - unit * 12;
   if (width > clipWidth) {
@@ -276,14 +308,15 @@ function renderMenu() {
     img.style.visibility = "hidden";
   }
 
-  const key = JSON.stringify([menu.container_id, menu.depth, menu.cursor, menu.items]);
+  const key = JSON.stringify([menu.container_id, menu.depth, menu.cursor, menu.items, tall]);
   if (key === lastMenuKey) return;
   const previous = lastMenuKey ? JSON.parse(lastMenuKey) : null;
   lastMenuKey = key;
 
   const rows = document.createElement("div");
   rows.className = "menu-rows";
-  for (let i = menu.cursor - 1; i <= menu.cursor + 2; i++) {
+  const [above, below] = MENU_ROWS[tall ? "tall" : "strip"];
+  for (let i = menu.cursor - above; i <= menu.cursor + below; i++) {
     const item = byIndex.get(i);
     const row = document.createElement("div");
     row.className = "menu-row";
@@ -331,11 +364,11 @@ function renderClock(force = false) {
   if (key === lastClock) return;
   lastClock = key;
   const ps = pixelScale();
-  const pitch = unit * (showDate ? 6.2 : 7.2);
+  const pitch = unit * (showDate ? 6.2 : 7.2) * (tall ? 1.3 : 1);
   renderDots($("clock-time"), time, { pitch, color: COLORS.primary, scale: ps, monoDigits: true, glow: 0.7 });
   const dateCanvas = $("clock-date");
   dateCanvas.style.display = showDate ? "block" : "none";
-  if (showDate) renderDots(dateCanvas, date, { pitch: unit * 2.4, color: COLORS.muted, scale: ps, glow: 0.3 });
+  if (showDate) renderDots(dateCanvas, date, { pitch: unit * 2.4 * (tall ? 1.3 : 1), color: COLORS.muted, scale: ps, glow: 0.3 });
 }
 
 function renderOverlay() {
@@ -391,7 +424,7 @@ function tick() {
     const canvas = $("classic-time");
     if (canvas.dataset.text !== t + size.h) {
       canvas.dataset.text = t + size.h;
-      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
+      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL * (tall ? 1.25 : 1), color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
     }
   }
 }

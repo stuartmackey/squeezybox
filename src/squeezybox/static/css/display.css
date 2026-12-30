@@ -518,3 +518,60 @@ body {
 }
 
 .offline.active { display: block; }
+
+/* ---------- Tall screens (a television) ----------
+   --u is set from the width here, so type matches the strip panel and the extra
+   height goes on bigger artwork and longer lists. */
+
+.np-next { display: none; }
+
+.tall .np-art,
+.tall .menu-art { width: calc(var(--u) * 150); height: calc(var(--u) * 150); }
+.tall .np-body { height: calc(var(--u) * 150); }
+.tall .np-art-none {
+  background:
+    radial-gradient(circle at 50% 50%, var(--muted) 0 calc(var(--u) * 5), transparent calc(var(--u) * 5.3)),
+    radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 36), var(--track) calc(var(--u) * 36.4) calc(var(--u) * 37), transparent calc(var(--u) * 37.4));
+}
+
+.tall .np-next.active {
+  display: block;
+  margin-top: auto;
+  margin-bottom: calc(var(--u) * 6);
+}
+
+.np-next-label {
+  font-size: calc(var(--u) * 5);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: calc(var(--u) * 2.5);
+}
+
+.np-next-row {
+  display: flex;
+  align-items: baseline;
+  height: calc(var(--u) * 10);
+  font-size: calc(var(--u) * 7);
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--secondary);
+}
+
+.np-next-title { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+
+.np-next-sub {
+  margin-left: calc(var(--u) * 4);
+  font-size: 0.75em;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 10 auto;
+  min-width: 0;
+}
+
+.tall .np.minimal .np-art { width: calc(var(--u) * 80); height: calc(var(--u) * 80); }
+
+/* Four rows above the highlighted one and six below. */
+.tall .menu-body { height: calc(var(--u) * 186); }
