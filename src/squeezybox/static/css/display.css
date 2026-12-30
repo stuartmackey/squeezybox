@@ -526,18 +526,19 @@ body {
 .np-next { display: none; }
 
 .tall .np-art,
-.tall .menu-art { width: calc(var(--u) * 150); height: calc(var(--u) * 150); }
-.tall .np-body { height: calc(var(--u) * 150); }
+.tall .menu-art { width: calc(var(--u) * 120); height: calc(var(--u) * 120); }
+/* A little taller than the artwork, to fit five Up next rows. */
+.tall .np-body { height: calc(var(--u) * 130); }
 .tall .np-art-none {
   background:
-    radial-gradient(circle at 50% 50%, var(--muted) 0 calc(var(--u) * 5), transparent calc(var(--u) * 5.3)),
-    radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 36), var(--track) calc(var(--u) * 36.4) calc(var(--u) * 37), transparent calc(var(--u) * 37.4));
+    radial-gradient(circle at 50% 50%, var(--muted) 0 calc(var(--u) * 4), transparent calc(var(--u) * 4.3)),
+    radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 29), var(--track) calc(var(--u) * 29.4) calc(var(--u) * 30), transparent calc(var(--u) * 30.4));
 }
 
 .tall .np-next.active {
   display: block;
   margin-top: auto;
-  margin-bottom: calc(var(--u) * 6);
+  margin-bottom: calc(var(--u) * 4);
 }
 
 .np-next-label {

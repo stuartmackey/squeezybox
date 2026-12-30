@@ -79,7 +79,7 @@ handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn st
 
 **Tall screens.** `1920x1080` is for testing on a television. Screens narrower than
 2.5:1 take `--u` from the width instead (as if the panel were 1920 x 515), so type stays
-the same size and the extra height goes on bigger artwork, eleven menu rows instead of four
+the same size and the extra height goes on bigger artwork (120 units square), eleven menu rows instead of four
 and an "Up next" list of the next five queue items on Now Playing (artwork mode only;
 hidden with shuffle, as queue order is then not play order).
 
