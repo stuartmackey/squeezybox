@@ -14,7 +14,8 @@
 #   deployment/tv-test.sh uninstall  undo "install" (the app stays in ~/squeezybox)
 #
 # Nothing here changes system services, Samba, GPIO or system configuration. Everything
-# lives in ~/squeezybox and, after "install", ~/.config/systemd/user and ~/.config/autostart.
+# lives in ~/squeezybox and, after "install", ~/.config/systemd/user, ~/.config/autostart
+# and ~/.config/labwc/rc.xml (hides the pointer; only if there was no rc.xml already).
 
 set -euo pipefail
 
@@ -122,9 +123,16 @@ install_service() {
       [ -f $name.pid ] && kill "$(cat $name.pid)" 2>/dev/null || true
       rm -f $name.pid
     done
-    mkdir -p ~/.config/systemd/user ~/.config/autostart
+    mkdir -p ~/.config/systemd/user ~/.config/autostart ~/.config/labwc
     cp deployment/pi/squeezybox.service ~/.config/systemd/user/
     cp deployment/pi/squeezybox-kiosk.desktop ~/.config/autostart/
+    # Hide the pointer over the display. Never replace an rc.xml that is not ours.
+    if [ ! -f ~/.config/labwc/rc.xml ] || grep -q "Installed by Squeezybox" ~/.config/labwc/rc.xml; then
+      cp deployment/pi/labwc-rc.xml ~/.config/labwc/rc.xml
+      pkill -HUP -x -u "$(id -u)" labwc || true  # reload labwc settings
+    else
+      echo "~/.config/labwc/rc.xml exists already, so the pointer is not hidden"
+    fi
     systemctl --user daemon-reload
     systemctl --user enable --now squeezybox.service
     sleep 2
@@ -142,6 +150,10 @@ uninstall_service() {
   remote '
     systemctl --user disable --now squeezybox.service 2>/dev/null
     rm -f ~/.config/systemd/user/squeezybox.service ~/.config/autostart/squeezybox-kiosk.desktop
+    if grep -qs "Installed by Squeezybox" ~/.config/labwc/rc.xml; then
+      rm -f ~/.config/labwc/rc.xml
+      pkill -HUP -x -u "$(id -u)" labwc || true
+    fi
     systemctl --user daemon-reload
     pkill -f "squeezybox/bin/kiosk.sh" 2>/dev/null
     pkill -f "squeezybox/chromium-profile" 2>/dev/null

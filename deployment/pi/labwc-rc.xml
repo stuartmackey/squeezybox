@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- Installed by Squeezybox (deployment/tv-test.sh install); "uninstall" removes it.
+     labwc on the Pi runs with merged configuration (-m), so this adds to the system
+     settings rather than replacing them. With no mouse attached, the pointer would
+     otherwise sit in the middle of the screen, as Chromium can only hide it once a
+     mouse moves over the page. It stays hidden until a mouse moves. -->
+<labwc_config>
+  <windowRules>
+    <windowRule title="Squeezybox*">
+      <action name="HideCursor" />
+    </windowRule>
+  </windowRules>
+</labwc_config>
