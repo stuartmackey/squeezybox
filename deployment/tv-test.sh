@@ -9,9 +9,12 @@
 #   deployment/tv-test.sh logs     show the server log
 #   deployment/tv-test.sh tunnel   open http://localhost:8090/dev here, tunnelled to the Pi
 #   deployment/tv-test.sh remove   stop everything and delete ~/squeezybox from the Pi
+#   deployment/tv-test.sh install  run as an appliance: a user service for the server and
+#                                  the display opened full screen when the desktop starts
+#   deployment/tv-test.sh uninstall  undo "install" (the app stays in ~/squeezybox)
 #
-# Nothing here creates services, changes Samba, GPIO or system configuration. Everything
-# lives in ~/squeezybox on the Pi and stops when you run "stop" (or the Pi restarts).
+# Nothing here changes system services, Samba, GPIO or system configuration. Everything
+# lives in ~/squeezybox and, after "install", ~/.config/systemd/user and ~/.config/autostart.
 
 set -euo pipefail
 
@@ -24,13 +27,16 @@ remote() { "${SSH[@]}" "$@"; }
 
 deploy() {
   echo "Copying to $PI:~/squeezybox"
-  tar -C "$ROOT" -cz pyproject.toml uv.lock README.md src | remote '
+  tar -C "$ROOT" -cz pyproject.toml uv.lock README.md src deployment/requirements.txt deployment/pi | remote '
     set -e
     mkdir -p ~/squeezybox && cd ~/squeezybox
-    rm -rf src && tar -xz
+    rm -rf src deployment && tar -xz
+    mkdir -p bin && cp deployment/pi/*.sh bin/ && chmod +x bin/*.sh
     [ -d .venv ] || python3 -m venv .venv
     .venv/bin/pip install --quiet --upgrade pip
-    .venv/bin/pip install --quiet .
+    # Exact, hash-checked versions from uv.lock, then the app itself.
+    .venv/bin/pip install --quiet --require-hashes -r deployment/requirements.txt
+    .venv/bin/pip install --quiet --no-deps --force-reinstall .
     if [ ! -f config.toml ]; then
       cat > config.toml <<EOF
 state_path = "/home/$USER/squeezybox/state.json"
@@ -107,6 +113,42 @@ status() {
   '
 }
 
+install_service() {
+  remote '
+    set -e
+    cd ~/squeezybox
+    # Stop a copy started by "start", so the service owns the server from now on.
+    for name in chromium server; do
+      [ -f $name.pid ] && kill "$(cat $name.pid)" 2>/dev/null || true
+      rm -f $name.pid
+    done
+    mkdir -p ~/.config/systemd/user ~/.config/autostart
+    cp deployment/pi/squeezybox.service ~/.config/systemd/user/
+    cp deployment/pi/squeezybox-kiosk.desktop ~/.config/autostart/
+    systemctl --user daemon-reload
+    systemctl --user enable --now squeezybox.service
+    sleep 2
+    systemctl --user is-active squeezybox.service
+    # Open the display now too, as the desktop is already running.
+    export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0
+    if ! pgrep -f "squeezybox/chromium-profile" >/dev/null; then
+      setsid -f "$HOME/squeezybox/bin/kiosk.sh" > "$HOME/squeezybox/kiosk.log" 2>&1 < /dev/null
+    fi
+    echo "Installed: starts with the desktop from now on"
+  '
+}
+
+uninstall_service() {
+  remote '
+    systemctl --user disable --now squeezybox.service 2>/dev/null
+    rm -f ~/.config/systemd/user/squeezybox.service ~/.config/autostart/squeezybox-kiosk.desktop
+    systemctl --user daemon-reload
+    pkill -f "squeezybox/bin/kiosk.sh" 2>/dev/null
+    pkill -f "squeezybox/chromium-profile" 2>/dev/null
+    echo "Uninstalled: nothing starts automatically now"
+  '
+}
+
 case "${1:-}" in
   deploy) deploy ;;
   start) start ;;
@@ -117,6 +159,9 @@ case "${1:-}" in
     echo "Open http://localhost:8090/dev (Ctrl+C to close the tunnel)"
     ssh -i "$KEY" -o IdentitiesOnly=yes -N -L 8090:127.0.0.1:8080 "$PI"
     ;;
-  remove) stop; remote 'rm -rf ~/squeezybox && echo "Removed ~/squeezybox"' ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  install) install_service ;;
+  uninstall) uninstall_service ;;
+  logs-service) remote 'journalctl --user -u squeezybox -n 60 --no-pager' ;;
+  remove) uninstall_service; stop; remote 'rm -rf ~/squeezybox && echo "Removed ~/squeezybox"' ;;
+  *) sed -n '2,18p' "$0"; exit 1 ;;
 esac

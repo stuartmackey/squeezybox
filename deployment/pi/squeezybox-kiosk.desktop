@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Squeezybox display
+Comment=Squeezybox display in Chromium kiosk mode
+Exec=/home/stuart/squeezybox/bin/kiosk.sh
+X-GNOME-Autostart-enabled=true

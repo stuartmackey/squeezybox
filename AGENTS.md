@@ -8,12 +8,16 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
 ## Status
 
 * Milestone 1 (visual prototype on mock speakers): done.
-* Milestone 2 (live Sonos): discovery, live playback display, artwork, polling sync and
-  explicit transport and volume controls are implemented. Play, pause, next and previous
-  were verified on the real speaker on 29 December 2026 (TV remote over HDMI-CEC). Volume
-  and queueing on real speakers have not yet been tried.
-* Milestone 3 (library browsing and play on real speakers): browsing implemented and read
-  successfully; playing library items and favourites on real speakers is unverified.
+* Milestone 2 (live Sonos): done. Discovery, live playback display, artwork, polling
+  sync, transport and volume controls all verified on the real speaker (December 2026).
+* Milestone 3 (library browsing and play): done except room grouping, which is not
+  implemented (only one speaker so far). Playing library items and favourites, adding to
+  the queue and presets were verified on the real speaker on 30 December 2026.
+* Milestone 4: the Pi ran as an appliance for over 24 hours without issue (30 December
+  2026). Not yet checked: network interruptions, iPad, other resolutions.
+* Milestone 5: Pi deployment, HDMI-CEC and infrared input done. Waiting on hardware:
+  rotary encoder (`inputs/encoder.py` is a plan only), the real panel and its rotation,
+  hardware brightness.
 * Missing album artwork is looked up online (`api/lookup.py`: MusicBrainz and Cover Art
   Archive, then iTunes), cached in `artwork-cache` beside `state.json`. Real speakers only.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
@@ -67,11 +71,16 @@ uv run ruff check src tests && uv run ruff format src tests
 * Raspberry Pi performance was tested on 29 December 2026: steady frame rate in every mode with
   GPU rendering and about 5% CPU at most (see `docs/architecture.md`). Chromium on the Pi
   must be started with `--password-store=basic`, or a keyring dialog blocks it.
-* TV testing: `deployment/tv-test.sh` runs the app from `~/squeezybox` on the Pi, with no
-  services. The Toshiba TV's remote arrives over HDMI-CEC as `/dev/input/event0`
+* TV testing: `deployment/tv-test.sh` runs the app from `~/squeezybox` on the Pi (no
+  services unless `install` is used). The Toshiba TV's remote arrives over HDMI-CEC as `/dev/input/event0`
   (`vc4-hdmi-0`), read by `inputs/evdev.py`. The TV keeps its volume buttons and sends
   CEC "pause" for both Play and Pause, so that key toggles. Channel up and down are not
   forwarded (they change the TV's source), so the TV remote cannot set Sonos volume.
+* Appliance install: `deployment/tv-test.sh install` adds a systemd user service for the
+  server and a desktop autostart entry for the Chromium kiosk (`deployment/pi/`), both in
+  the user's home only; `uninstall` removes them. Python dependencies on the Pi come
+  hash-pinned from `deployment/requirements.txt` (regenerate with `uv export --format
+  requirements-txt --frozen --no-dev --no-emit-project -o deployment/requirements.txt`).
 * Infrared: the Argon case's receiver is enabled on the Pi with
   `dtoverlay=gpio-ir,gpio_pin=23` (added by the owner; backup `config.txt.before-ir`).
   `inputs/lirc.py` reads `/dev/lirc0` raw and decodes NEC, as enabling kernel decoders

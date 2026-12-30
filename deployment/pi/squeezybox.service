@@ -1,0 +1,15 @@
+# Squeezybox server, as a systemd user service (installed by deployment/tv-test.sh install).
+[Unit]
+Description=Squeezybox Sonos controller
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/squeezybox
+# Announce the Pi to a TV over HDMI-CEC so its remote works; harmless without a TV.
+ExecStartPre=-%h/squeezybox/bin/cec-register.sh
+ExecStart=%h/squeezybox/.venv/bin/squeezybox --config %h/squeezybox/config.toml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

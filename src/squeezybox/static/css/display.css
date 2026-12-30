@@ -32,6 +32,7 @@ html, body {
 }
 
 body {
+  cursor: none; /* an appliance display: no mouse pointer */
   font-family: "Nunito", sans-serif;
   color: var(--primary);
   user-select: none;
