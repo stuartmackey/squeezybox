@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from squeezybox.config import SonosConfig
@@ -306,3 +308,106 @@ def test_artist_ids():
     assert not library.is_artist("A:ALBUMARTIST/Beatles/Abbey%20Road")
     assert not library.is_artist("A:GENRE/Rock")
     assert library.artist_name("A:ALBUMARTIST/Pearl%20Jam/") == "Pearl Jam"
+
+
+class FakeTuneIn:
+    def __init__(self, entries=None, fail=False):
+        self.entries = entries or {}
+        self.fail = fail
+        self.calls = []
+
+    def get_metadata(self, item, index=0, count=100):
+        self.calls.append(item)
+        if self.fail:
+            raise OSError("TuneIn unreachable")
+        return [SimpleNamespace(metadata=m) for m in self.entries.get(item, [])][index:]
+
+
+TUNEIN_ROOT = [
+    {"id": "c57943", "title": "Music", "item_type": "container", "can_enumerate": True},
+    {"id": "s24939", "title": "BBC Radio 6 Music", "item_type": "stream", "album_art_uri": ""},
+    {"id": "p1", "title": "A podcast episode", "item_type": "program", "can_enumerate": False},
+]
+
+
+def test_tunein_folders_and_stations():
+    from squeezybox.sonos import library
+
+    items = library.tunein_items(FakeTuneIn({"root": TUNEIN_ROOT}), "root")
+    assert [(i.title, i.kind, i.browsable, i.playable) for i in items] == [
+        ("Music", "category", True, False),
+        ("BBC Radio 6 Music", "radio", False, True),
+    ]
+    assert items[0].id == "tunein:c57943"
+    ref = items[1].ref
+    assert ref["radio"] and ref["favourite_uri"].startswith("x-sonosapi-stream:s24939?sid=254")
+    assert "SA_RINCON65031_" in ref["favourite_meta"]
+
+
+def test_tunein_station_titles_are_escaped():
+    from squeezybox.sonos import library
+
+    meta = library.tunein_station_ref("s1", "Rock & Roll <Live>")["favourite_meta"]
+    assert "Rock &amp; Roll &lt;Live&gt;" in meta
+
+
+class FakeFavourite:
+    def __init__(self, title, uri="", reference=None, description=""):
+        self.title = title
+        self.resources = [SimpleNamespace(uri=uri)] if uri else []
+        self.reference = reference
+        self.description = description
+        self.resource_meta_data = ""
+        self.album_art_uri = ""
+
+
+def radio_backend(monkeypatch, favourites, tunein):
+    from squeezybox.sonos import library
+
+    monkeypatch.setattr(library, "to_didl_string", lambda obj: "")  # fakes are not DIDL
+    backend = SocoBackend(SonosConfig(mode="real"))
+    backend._tunein = tunein
+    ml = SimpleNamespace(
+        get_sonos_favorites=lambda complete_result=True: favourites,
+        build_album_art_full_uri=lambda uri: uri,
+    )
+    speaker = SimpleNamespace(music_library=ml)
+    backend._any_speaker = lambda: speaker
+    return backend
+
+
+async def test_radio_menu_has_favourites_then_tunein(monkeypatch):
+    station = FakeFavourite("Jazz FM", uri="x-sonosapi-stream:s1?sid=254")
+    backend = radio_backend(monkeypatch, [station], FakeTuneIn({"root": TUNEIN_ROOT}))
+    page = await backend.browse("radio", 0, 10)
+    assert [i.title for i in page.items] == ["Jazz FM", "Music", "BBC Radio 6 Music"]
+
+
+async def test_radio_menu_without_tunein_keeps_favourites(monkeypatch):
+    station = FakeFavourite("Jazz FM", uri="x-sonosapi-stream:s1?sid=254")
+    backend = radio_backend(monkeypatch, [station], FakeTuneIn(fail=True))
+    page = await backend.browse("radio", 0, 10)
+    assert [i.title for i in page.items] == ["Jazz FM"]
+    with pytest.raises(BackendError):
+        await backend.browse("tunein:c57943", 0, 10)
+
+
+async def test_tunein_folders_are_cached(monkeypatch):
+    tunein = FakeTuneIn({"c57943": TUNEIN_ROOT[1:2]})
+    backend = radio_backend(monkeypatch, [], tunein)
+    await backend.browse("tunein:c57943", 0, 10)
+    await backend.browse("tunein:c57943", 0, 10)
+    assert tunein.calls == ["c57943"]
+
+
+def test_service_folders_in_favourites_cannot_be_played(monkeypatch):
+    from squeezybox.sonos import library
+
+    monkeypatch.setattr(library, "to_didl_string", lambda obj: "")
+    folder = FakeFavourite(
+        "Trending Now", reference=SimpleNamespace(resources=[]), description="Sonos Radio"
+    )
+    ml = SimpleNamespace(build_album_art_full_uri=lambda uri: uri)
+    item = library._favourite_item(ml, folder, 0)
+    assert not item.playable
+    assert item.subtitle == "Sonos Radio: Sonos app only"

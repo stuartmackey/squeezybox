@@ -23,6 +23,9 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
 * Artists' albums and "All" lists are in release order: years and disc numbers come from
   the music files' tags (`sonos.music_path`, read only; `albumdates.py`), falling back to
   MusicBrainz release years. Sonos sends neither and sorts those lists by title.
+* Radio: radio favourites, then TuneIn browsed through the speaker's own TuneIn service
+  (no sign-in; folders are `tunein:<id>`, stations play by `x-sonosapi-stream:` address).
+  Sonos Radio needs the Sonos app's account link, so its favourites are not playable.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
 
 ## Commands

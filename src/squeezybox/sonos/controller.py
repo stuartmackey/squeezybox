@@ -89,6 +89,9 @@ def _album_ordered(speaker: SoCo, obj: Any, dates: Any = None) -> list[Any] | No
     return library.all_tracks(speaker.music_library, object_id, dates)
 
 
+TUNEIN_CACHE_SECONDS = 10 * 60
+
+
 class SocoBackend(SonosBackend):
     name = "real"
 
@@ -109,6 +112,8 @@ class SocoBackend(SonosBackend):
         self._discovered = 0
         # Release years for putting albums in date order; set by the app when available.
         self.dates: library.Dates | None = None
+        self._tunein: Any = None
+        self._tunein_cache: dict[str, tuple[float, list[LibraryItem]]] = {}
 
     # Discovery -------------------------------------------------------------------------
 
@@ -293,12 +298,45 @@ class SocoBackend(SonosBackend):
 
     async def browse(self, container_id: str, start: int, count: int) -> Page:
         speaker = self._any_speaker()
+        if container_id == "radio" or container_id.startswith(library.TUNEIN):
+            items = await asyncio.to_thread(self._radio, speaker, container_id)
+            return Page(items[start : start + count], len(items), start)
         try:
             return await asyncio.to_thread(
                 library.browse, speaker, container_id, start, count, self.dates
             )
         except (SoCoException, OSError) as exc:
             raise BackendError("Could not read the music library") from exc
+
+    def _radio(self, speaker: SoCo, container_id: str) -> list[LibraryItem]:
+        """Blocking: the Radio menu (radio favourites, then TuneIn), or a TuneIn folder."""
+        if container_id != "radio":
+            try:
+                return self._tunein_folder(speaker, container_id[len(library.TUNEIN) :])
+            except Exception as exc:  # SoCo, HTTP and parsing errors from the service
+                log.info("TuneIn folder %s could not be read: %s", container_id, exc)
+                raise BackendError("Could not reach TuneIn") from exc
+        try:
+            favourites = library.browse(speaker, "radio", 0, 1000).items
+        except (SoCoException, OSError) as exc:
+            raise BackendError("Could not read the favourites") from exc
+        try:
+            return favourites + self._tunein_folder(speaker, library.TUNEIN_ROOT)
+        except Exception as exc:
+            log.info("TuneIn could not be read: %s", exc)
+            return favourites
+
+    def _tunein_folder(self, speaker: SoCo, folder_id: str) -> list[LibraryItem]:
+        cached = self._tunein_cache.get(folder_id)
+        if cached and time.monotonic() - cached[0] < TUNEIN_CACHE_SECONDS:
+            return cached[1]
+        if self._tunein is None:
+            from soco.music_services import MusicService
+
+            self._tunein = MusicService("TuneIn", device=speaker)
+        items = library.tunein_items(self._tunein, folder_id)
+        self._tunein_cache[folder_id] = (time.monotonic(), items)
+        return items
 
     async def album_names(self) -> list[tuple[str, str]]:
         """Every album in the library as (artist, album), for looking up release years."""

@@ -476,6 +476,11 @@ class MockBackend(SonosBackend):
                 items.append(item)
             return items
         if container_id == "radio":
+            # As on real speakers: stations first, then folders to browse (TuneIn there).
+            folder = LibraryItem(id="tunein:mock-uk", title="Location", kind="category",
+                                 browsable=True)  # fmt: skip
+            return [self._radio_item(r) for r in data.RADIO] + [folder]
+        if container_id == "tunein:mock-uk":
             return [self._radio_item(r) for r in data.RADIO]
         if kind == "artist":
             return [self._album_item(a) for a in data.ALBUMS if _slug(a["artist"]) == key]

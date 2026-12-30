@@ -10,6 +10,7 @@ import logging
 from types import SimpleNamespace
 from typing import Any, Protocol
 from urllib.parse import unquote
+from xml.sax.saxutils import escape
 
 from soco import SoCo
 from soco.data_structures import DidlObject, to_didl_string
@@ -80,13 +81,20 @@ def to_item(ml: MusicLibrary, obj: DidlObject, item_id: str | None = None) -> Li
 def _favourite_item(ml: MusicLibrary, fav: Any, index: int) -> LibraryItem:
     uri = fav.resources[0].uri if fav.resources else ""
     radio = uri.startswith(RADIO_PREFIXES)
+    reference = getattr(fav, "reference", None)
+    # A folder from a service that needs the Sonos app's sign-in, such as Sonos Radio's
+    # "Trending Now": there is nothing to play, and its contents cannot be read here.
+    folder = not uri and reference is not None and not getattr(reference, "resources", None)
+    description = getattr(fav, "description", "") or ""
     return LibraryItem(
         id=f"favourite:{index}",
         title=fav.title,
         kind="radio" if radio else "favourite",
-        subtitle="Radio" if radio else (getattr(fav, "description", "") or ""),
+        subtitle="Radio"
+        if radio
+        else (f"{description}: Sonos app only" if folder else description),
         art_url=_art(ml, fav),
-        playable=True,
+        playable=not folder,
         ref={
             "favourite_uri": uri,
             "favourite_meta": getattr(fav, "resource_meta_data", "") or "",
@@ -217,6 +225,72 @@ def queue_page(speaker: SoCo, start: int, count: int) -> Page:
     result = speaker.get_queue(start=start, max_items=count, full_album_art_uri=True)
     items = [to_item(ml, obj, item_id=f"queue:{start + n}") for n, obj in enumerate(result)]
     return Page(items, getattr(result, "total_matches", len(items)), start)
+
+
+# TuneIn, browsed through the speaker's own TuneIn service, which needs no sign-in.
+# Folders have ids "tunein:<TuneIn id>"; stations play by stream address like a radio
+# favourite, so presets and Now Playing treat them the same.
+TUNEIN = "tunein:"
+TUNEIN_ROOT = "root"
+TUNEIN_SERVICE_ID = 254
+TUNEIN_DESC = "SA_RINCON65031_"
+TUNEIN_LIMIT = 500
+
+
+def tunein_station_ref(station_id: str, title: str) -> dict[str, Any]:
+    uri = f"x-sonosapi-stream:{station_id}?sid={TUNEIN_SERVICE_ID}&flags=8224&sn=0"
+    meta = (
+        '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" '
+        'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" '
+        'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" '
+        'xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">'
+        f'<item id="F00092020{escape(station_id)}" parentID="L" restricted="true">'
+        f"<dc:title>{escape(title)}</dc:title>"
+        "<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>"
+        '<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">'
+        f"{TUNEIN_DESC}</desc></item></DIDL-Lite>"
+    )
+    return {"favourite_uri": uri, "favourite_meta": meta, "didl": "", "radio": True}
+
+
+def tunein_items(service: Any, folder_id: str) -> list[LibraryItem]:
+    """Blocking: a TuneIn folder's contents, as folders to open and stations to play."""
+    found: list[Any] = []
+    while len(found) < TUNEIN_LIMIT:
+        page = list(service.get_metadata(item=folder_id, index=len(found), count=100))
+        found.extend(page)
+        if len(page) < 100:
+            break
+    items = []
+    for entry in found:
+        meta = getattr(entry, "metadata", {}) or {}
+        entry_id, title = meta.get("id", ""), meta.get("title") or getattr(entry, "title", "")
+        art = meta.get("album_art_uri", "") or ""
+        if not entry_id or not title:
+            continue
+        if meta.get("item_type") == "stream":
+            items.append(
+                LibraryItem(
+                    id=f"{TUNEIN}station:{entry_id}",
+                    title=title,
+                    kind="radio",
+                    subtitle="Radio",
+                    art_url=art,
+                    playable=True,
+                    ref=tunein_station_ref(entry_id, title),
+                )
+            )
+        elif meta.get("can_enumerate"):
+            items.append(
+                LibraryItem(
+                    id=f"{TUNEIN}{entry_id}",
+                    title=title,
+                    kind="category",
+                    art_url=art,
+                    browsable=True,
+                )  # fmt: skip
+            )
+    return items
 
 
 def didl_object(item: LibraryItem) -> DidlObject:
