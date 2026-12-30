@@ -265,6 +265,12 @@ body {
 
 .classic.no-progress .classic-progress { visibility: hidden; }
 
+/* On a television, the same rows and spacing as a Classic menu (see .cmenu). */
+.classic-list { display: none; }
+.tall .classic { gap: calc(var(--u) * 2.2); }
+.tall .classic-top { margin-bottom: calc(var(--u) * 0.8); }
+.tall .classic-list { display: flex; flex-direction: column; gap: calc(var(--u) * 2.2); }
+
 /* ---------- Classic menus ---------- */
 
 .cmenu {
