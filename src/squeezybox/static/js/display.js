@@ -20,8 +20,8 @@ const PANEL_RATIO = 515 / 1920;
 // Menu rows shown above and below the highlighted one.
 const MENU_ROWS = { strip: [1, 2], tall: [4, 6] };
 // Classic menus on a television: a dot-matrix list with this many rows above and below.
-const CLASSIC_MENU_ROWS = [3, 3];
-const CLASSIC_LIST = 2.0; // dot pitch of the other rows in that list, in --u
+const CLASSIC_MENU_ROWS = [4, 4];
+const CLASSIC_LIST = 1.6; // dot pitch of the other rows in that list, in --u
 // Classic text is larger on a television, keeping the status line within the width.
 const classicGrow = () => (tall ? 1.4 : 1);
 // Set from the server's colour scheme (Settings > Colour); turquoise until then.
@@ -336,7 +336,7 @@ function renderClassicMenu() {
   if (key === lastClassicMenu) return;
   lastClassicMenu = key;
   const ps = pixelScale();
-  const grow = classicGrow();
+  const grow = 1; // menus keep the original's sizes, even on a television
   const small = { pitch: unit * CLASSIC_SMALL * grow, color: COLORS.secondary, scale: ps, glow: 0.4 };
   renderDots($("cmenu-crumb"), menu.breadcrumb.join(" / ").toUpperCase(), small);
   renderDots($("cmenu-pos"), menu.total > 1 ? `${menu.cursor + 1} OF ${menu.total}` : "", small);
