@@ -22,6 +22,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from ..albumdates import AlbumDates, TagIndex
 from ..config import Config
 from ..core import Controller
 from ..inputs.actions import REPEATABLE
@@ -68,6 +69,32 @@ def origin_allowed(origin: str | None, host: str | None) -> bool:
     return parts.scheme in ("http", "https") and parts.netloc.lower() == host.lower()
 
 
+DATES_REFRESH_SECONDS = 30 * 60  # tags edited while running are picked up this often
+
+
+def album_dates(
+    config: Config, controller: Controller, lookup: ArtworkLookup | None
+) -> AlbumDates | None:
+    """Release years for real speakers: from the music files' tags, then MusicBrainz."""
+    backend = controller.backend
+    if backend.name != "real":
+        return None
+    cache = config.state_path.parent / "library-cache"
+    music = Path(config.sonos.music_path).expanduser() if config.sonos.music_path else None
+    tags = TagIndex(music, cache / "music-tags.json") if music else None
+    if tags and not tags.available():
+        log.warning("Music folder %s cannot be read; using MusicBrainz for years", music)
+    dates = AlbumDates(cache, tags, lookup)
+    backend.dates = dates
+    return dates
+
+
+async def refresh_dates(dates: AlbumDates, controller: Controller) -> None:
+    while True:
+        await dates.prepare(controller.backend.album_names)
+        await asyncio.sleep(DATES_REFRESH_SECONDS)
+
+
 def create_app(config: Config, controller: Controller) -> FastAPI:
     proxy = ArtworkProxy(controller.backend.trusted_artwork_hosts, config.sonos.artwork_hosts)
     lookup = (
@@ -77,12 +104,16 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
     )
     speaker_misses: dict[str, float] = {}  # artwork URLs the speaker had none for
     build = static_build()
+    dates = album_dates(config, controller, lookup)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await controller.start()
         log.info("Squeezybox ready (%s backend)", controller.backend.name)
+        refresh = asyncio.create_task(refresh_dates(dates, controller)) if dates else None
         yield
+        if refresh:
+            refresh.cancel()
         await controller.stop()
         await proxy.close()
         if lookup:

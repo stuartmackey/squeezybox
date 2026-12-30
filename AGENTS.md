@@ -20,6 +20,9 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
   hardware brightness.
 * Missing album artwork is looked up online (`api/lookup.py`: MusicBrainz and Cover Art
   Archive, then iTunes), cached in `artwork-cache` beside `state.json`. Real speakers only.
+* Artists' albums and "All" lists are in release order: years and disc numbers come from
+  the music files' tags (`sonos.music_path`, read only; `albumdates.py`), falling back to
+  MusicBrainz release years. Sonos sends neither and sorts those lists by title.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
 
 ## Commands

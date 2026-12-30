@@ -1,9 +1,10 @@
-"""Album artwork lookup for music with no embedded artwork.
+"""Album artwork lookup for music with no embedded artwork, and album release years.
 
 When a speaker has no artwork for an album, look it up by artist and album name:
 MusicBrainz and the Cover Art Archive first, then Apple's iTunes Search API. Results,
 including "not found", are kept on disk so each album is looked up at most once (misses
-are retried after a month). Only the artist and album names are sent.
+are retried after a month). Only the artist and album names are sent. The same
+MusicBrainz search gives an album's first release year (see ``albumdates.py``).
 """
 
 from __future__ import annotations
@@ -177,7 +178,8 @@ class ArtworkLookup:
         self._store(key, artist, album, None, "")
         return None
 
-    async def _musicbrainz(self, artist: str, album: str) -> tuple[bytes, str] | None:
+    async def _release_groups(self, artist: str, album: str) -> list[dict[str, Any]]:
+        """MusicBrainz release groups that match the artist and album, best first."""
         async with self._mb_lock:
             wait = self._mb_last + MUSICBRAINZ_INTERVAL - time.monotonic()
             if wait > 0:
@@ -188,7 +190,8 @@ class ArtworkLookup:
             )
             self._mb_last = time.monotonic()
         if response.status_code != 200:
-            return None
+            return []
+        matches = []
         for group in response.json().get("release-groups", []):
             credit = "".join(
                 c.get("name", "") + c.get("joinphrase", "") for c in group.get("artist-credit", [])
@@ -198,9 +201,23 @@ class ArtworkLookup:
                 and names_match(album, group.get("title", ""))
                 and names_match(artist, credit)
             ):
-                image = await self._image(COVER_ART.format(id=group["id"]))
-                if image:
-                    return image
+                matches.append(group)
+        return matches
+
+    async def _musicbrainz(self, artist: str, album: str) -> tuple[bytes, str] | None:
+        for group in await self._release_groups(artist, album):
+            image = await self._image(COVER_ART.format(id=group["id"]))
+            if image:
+                return image
+        return None
+
+    async def release_year(self, artist: str, album: str) -> int | None:
+        """The year an album first came out, from MusicBrainz, or None if not found.
+        Network errors are raised, so a failed lookup is not recorded as a miss."""
+        for group in await self._release_groups(artist.strip(), clean_album(album.strip())):
+            match = re.match(r"(\d{4})", group.get("first-release-date", "") or "")
+            if match:
+                return int(match.group(1))
         return None
 
     async def _itunes(self, artist: str, album: str) -> tuple[bytes, str] | None:

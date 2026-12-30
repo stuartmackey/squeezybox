@@ -127,7 +127,11 @@ class SonosConfig:
         default_factory=lambda: ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
     )
     # Look up missing album artwork online (MusicBrainz, then iTunes), real speakers only.
+    # Also allows looking up album release years on MusicBrainz when the tags lack them.
     artwork_lookup: bool = True
+    # The music library's folder as this machine sees it (such as the Samba share's path
+    # on the Pi), read for release years and disc numbers. Optional; files are only read.
+    music_path: str = ""
 
 
 @dataclass

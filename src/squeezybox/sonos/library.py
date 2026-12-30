@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import logging
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Protocol
+from urllib.parse import unquote
 
 from soco import SoCo
 from soco.data_structures import DidlObject, to_didl_string
@@ -95,37 +96,84 @@ def _favourite_item(ml: MusicLibrary, fav: Any, index: int) -> LibraryItem:
     )
 
 
-# An artist's "All" list (object.container.playlistContainer.sameArtist), whose ids end
-# in "/". Sonos sorts it by track title; it is shown and played in album order instead.
-ALL_TRACKS_LIMIT = 2000
+class Dates(Protocol):
+    """Album release years and disc numbers (``albumdates.AlbumDates``)."""
+
+    def year(self, artist: str, album: str) -> int | None: ...
+
+    def disc(self, album: str, track: int | None, title: str) -> int | None: ...
+
+
+# Sonos lists an artist's albums, and the tracks in the artist's "All" list (whose id
+# ends in "/"), by title. Both are put in album order instead: by release year when
+# known, then by name, with each album's tracks in disc and track order.
+LIST_LIMIT = 2000
+UNDATED = 9999
 
 
 def is_all_tracks(object_id: str) -> bool:
     return object_id.startswith("A:") and object_id.endswith("/")
 
 
-def all_tracks(ml: MusicLibrary, object_id: str) -> list[DidlObject]:
-    """Blocking: every track in an artist's "All" list, album by album in track order."""
-    tracks: list[DidlObject] = []
-    while len(tracks) < ALL_TRACKS_LIMIT:
-        page = ml.browse(SimpleNamespace(item_id=object_id), start=len(tracks), max_items=100)
-        tracks.extend(page)
-        total = getattr(page, "total_matches", len(tracks))
-        if not page or len(tracks) >= total:
+def is_artist(object_id: str) -> bool:
+    """An artist's albums: A:ALBUMARTIST/<artist> or A:GENRE/<genre>/<artist>."""
+    if object_id.endswith("/"):
+        return False
+    for prefix, depth in (("A:ALBUMARTIST/", 1), ("A:GENRE/", 2)):
+        if object_id.startswith(prefix):
+            return len(object_id[len(prefix) :].split("/")) == depth
+    return False
+
+
+def artist_name(object_id: str) -> str:
+    return unquote(object_id.rstrip("/").rsplit("/", 1)[-1])
+
+
+def browse_all(ml: MusicLibrary, object_id: str) -> list[DidlObject]:
+    found: list[DidlObject] = []
+    while len(found) < LIST_LIMIT:
+        page = ml.browse(SimpleNamespace(item_id=object_id), start=len(found), max_items=100)
+        found.extend(page)
+        total = getattr(page, "total_matches", len(found))
+        if not page or len(found) >= total:
             break
-
-    def order(track: DidlObject) -> tuple[str, int, str]:
-        number = getattr(track, "original_track_number", None)
-        try:
-            number = int(number)
-        except (TypeError, ValueError):
-            number = 0
-        return ((getattr(track, "album", "") or "").casefold(), number, track.title.casefold())
-
-    return sorted(tracks, key=order)
+    return found
 
 
-def browse(speaker: SoCo, container_id: str, start: int, count: int) -> Page:
+def _number(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def all_tracks(ml: MusicLibrary, object_id: str, dates: Dates | None = None) -> list[DidlObject]:
+    """Blocking: every track in an artist's "All" list, in album order."""
+    artist = artist_name(object_id)
+
+    def order(track: DidlObject) -> tuple[int, str, int, int, str]:
+        album = getattr(track, "album", "") or ""
+        number = _number(getattr(track, "original_track_number", None))
+        year = dates.year(artist, album) if dates else None
+        disc = dates.disc(album, number, track.title) if dates else None
+        return (year or UNDATED, album.casefold(), disc or 0, number, track.title.casefold())
+
+    return sorted(browse_all(ml, object_id), key=order)
+
+
+def artist_albums(ml: MusicLibrary, object_id: str, dates: Dates) -> list[DidlObject]:
+    """Blocking: an artist's "All" entry, then their albums oldest first."""
+    artist = artist_name(object_id)
+    children = browse_all(ml, object_id)
+    albums = [c for c in children if _kind(c) == "album"]
+    others = [c for c in children if _kind(c) != "album"]
+    albums.sort(key=lambda a: (dates.year(artist, a.title) or UNDATED, a.title.casefold()))
+    return others + albums
+
+
+def browse(
+    speaker: SoCo, container_id: str, start: int, count: int, dates: Dates | None = None
+) -> Page:
     """Blocking: call from a worker thread."""
     ml = speaker.music_library
     if container_id in ("favourites", "radio"):
@@ -136,8 +184,12 @@ def browse(speaker: SoCo, container_id: str, start: int, count: int) -> Page:
         return Page(items[start : start + count], len(items), start)
 
     object_id = ROOT_IDS.get(container_id, container_id)
+    if dates and is_artist(object_id):
+        albums = artist_albums(ml, object_id, dates)
+        items = [to_item(ml, obj) for obj in albums[start : start + count]]
+        return Page(items, len(albums), start)
     if is_all_tracks(object_id):
-        tracks = all_tracks(ml, object_id)
+        tracks = all_tracks(ml, object_id, dates)
         result = tracks[start : start + count]
         items = [to_item(ml, obj) for obj in result]
         items = [

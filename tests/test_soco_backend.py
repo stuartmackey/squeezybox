@@ -248,3 +248,61 @@ def test_album_order_applies_only_to_all_lists():
     tracks = _album_ordered(speaker, SimpleNamespace(item_id=ALL_ID))
     assert [t.title for t in tracks][:2] == ["Come Together", "Something"]
     assert _album_ordered(speaker, SimpleNamespace(item_id="A:ALBUM/Abbey%20Road")) is None
+
+
+class FakeDates:
+    years = {"abbey road": 1969, "sgt. pepper": 1967}
+
+    def year(self, artist, album):
+        assert artist == "Beatles"
+        return self.years.get(album.casefold())
+
+    def disc(self, album, track, title):
+        return None
+
+
+def test_all_list_puts_albums_in_release_order():
+    from squeezybox.sonos import library
+
+    ml = FakeLibrary(BEATLES + [FakeTrack("Aardvark", "Undated Album", 1)])
+    titles = [t.title for t in library.all_tracks(ml, ALL_ID, FakeDates())]
+    assert titles[:3] == ["Getting Better", "Lovely Rita", "A Day in the Life"]
+    assert titles[3:] == ["Come Together", "Something", "Aardvark"]
+
+
+def test_artist_albums_in_release_order():
+    from squeezybox.sonos import library
+
+    class Album:
+        item_class = "object.container.album.musicAlbum"
+
+        def __init__(self, title):
+            self.title = title
+
+    class All:
+        item_class = "object.container.playlistContainer.sameArtist"
+        title = "All"
+
+    children = [All(), Album("Abbey Road"), Album("Help!"), Album("Sgt. Pepper")]
+    ml = type(
+        "ML",
+        (),
+        {
+            "browse": lambda self, item, start=0, max_items=100: FakeResult(
+                children[start : start + max_items], len(children)
+            )
+        },
+    )()
+    ordered = library.artist_albums(ml, "A:ALBUMARTIST/Beatles", FakeDates())
+    assert [a.title for a in ordered] == ["All", "Sgt. Pepper", "Abbey Road", "Help!"]
+
+
+def test_artist_ids():
+    from squeezybox.sonos import library
+
+    assert library.is_artist("A:ALBUMARTIST/Beatles")
+    assert library.is_artist("A:GENRE/Rock/Beatles")
+    assert not library.is_artist("A:ALBUMARTIST/Beatles/")
+    assert not library.is_artist("A:ALBUMARTIST/Beatles/Abbey%20Road")
+    assert not library.is_artist("A:GENRE/Rock")
+    assert library.artist_name("A:ALBUMARTIST/Pearl%20Jam/") == "Pearl Jam"

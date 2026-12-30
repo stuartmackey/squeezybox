@@ -81,12 +81,12 @@ def capabilities_for(source: str) -> Capabilities:
     return Capabilities()
 
 
-def _album_ordered(speaker: SoCo, obj: Any) -> list[Any] | None:
+def _album_ordered(speaker: SoCo, obj: Any, dates: Any = None) -> list[Any] | None:
     """An artist's "All" list as its tracks in album order, or None for anything else."""
     object_id = getattr(obj, "item_id", "") or ""
     if not library.is_all_tracks(object_id):
         return None
-    return library.all_tracks(speaker.music_library, object_id)
+    return library.all_tracks(speaker.music_library, object_id, dates)
 
 
 class SocoBackend(SonosBackend):
@@ -107,6 +107,8 @@ class SocoBackend(SonosBackend):
         self._last_error = ""
         self._last_discovery = 0.0
         self._discovered = 0
+        # Release years for putting albums in date order; set by the app when available.
+        self.dates: library.Dates | None = None
 
     # Discovery -------------------------------------------------------------------------
 
@@ -292,9 +294,21 @@ class SocoBackend(SonosBackend):
     async def browse(self, container_id: str, start: int, count: int) -> Page:
         speaker = self._any_speaker()
         try:
-            return await asyncio.to_thread(library.browse, speaker, container_id, start, count)
+            return await asyncio.to_thread(
+                library.browse, speaker, container_id, start, count, self.dates
+            )
         except (SoCoException, OSError) as exc:
             raise BackendError("Could not read the music library") from exc
+
+    async def album_names(self) -> list[tuple[str, str]]:
+        """Every album in the library as (artist, album), for looking up release years."""
+        speaker = self._any_speaker()
+
+        def read(speaker: SoCo) -> list[tuple[str, str]]:
+            albums = library.browse_all(speaker.music_library, "A:ALBUM")
+            return [(getattr(a, "creator", "") or "", a.title) for a in albums]
+
+        return await asyncio.to_thread(read, speaker)
 
     async def queue(self, room_id: str, start: int, count: int) -> Page:
         return await self._call(room_id, library.queue_page, start, count)
@@ -320,7 +334,7 @@ class SocoBackend(SonosBackend):
         start_at = index if context is not None else 0
 
         def replace_and_play(speaker: SoCo) -> None:
-            tracks = _album_ordered(speaker, obj)
+            tracks = _album_ordered(speaker, obj, self.dates)
             speaker.clear_queue()
             if tracks is None:
                 speaker.add_to_queue(obj)
@@ -336,7 +350,7 @@ class SocoBackend(SonosBackend):
         obj = library.didl_object(item)
 
         def add(speaker: SoCo) -> None:
-            tracks = _album_ordered(speaker, obj)
+            tracks = _album_ordered(speaker, obj, self.dates)
             if tracks is None:
                 speaker.add_to_queue(obj)
             else:
