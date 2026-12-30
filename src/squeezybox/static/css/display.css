@@ -289,6 +289,9 @@ body {
 .cmenu-row { display: flex; align-items: center; gap: calc(var(--u) * 3); min-width: 0; overflow: hidden; }
 .cmenu-row > canvas:last-child:not(:first-child) { margin-left: auto; flex: none; }
 .tall .cmenu-rows { gap: calc(var(--u) * 2.2); }
+/* On a television, Classic screens start at the top rather than being centred, so the
+   status line and rows stay in place when moving between Now Playing and the menus. */
+.tall .cmenu, .tall .classic { justify-content: flex-start; }
 
 /* ---------- Menu ---------- */
 

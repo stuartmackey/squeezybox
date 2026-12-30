@@ -422,6 +422,15 @@ function renderClassicMenu() {
     for (let i = menu.cursor + 1; i <= menu.cursor + below; i++) plainRow(byIndex.get(i));
   } else {
     selectedRows(byIndex.get(menu.cursor));
+    // Always a line beneath, as on Now Playing, so the two are the same height.
+    const current = byIndex.get(menu.cursor);
+    if (!current?.subtitle || current.kind === "setting") {
+      const sub = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-sub" });
+      const empty = document.createElement("canvas");
+      renderDots(empty, "", { pitch: unit * CLASSIC_SUB, color: COLORS.secondary, scale: ps });
+      sub.append(empty);
+      rows.push(sub);
+    }
   }
   $("cmenu-rows").replaceChildren(...rows);
 }
