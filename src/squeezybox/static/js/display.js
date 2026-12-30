@@ -354,7 +354,12 @@ function renderClassicMenu() {
     const pitch = unit * CLASSIC_PITCH * grow;
     const { width } = renderDots(canvas, item?.title ?? "", { pitch, color: COLORS.primary, scale: ps });
     let arrowWidth = 0;
-    if (item?.browsable) {
+    // A setting's value sits at the end of its own line, so it does not read as an item.
+    if (item?.kind === "setting" && item.subtitle) {
+      const value = document.createElement("canvas");
+      arrowWidth = renderDots(value, item.subtitle, { pitch: unit * CLASSIC_SUB * grow, color: COLORS.secondary, scale: ps, glow: 0.4 }).width;
+      row.append(value);
+    } else if (item?.browsable) {
       const arrow = document.createElement("canvas");
       arrowWidth = renderDots(arrow, ">", { pitch, color: COLORS.secondary, scale: ps, glow: 0.4 }).width;
       row.append(arrow);
@@ -362,7 +367,7 @@ function renderClassicMenu() {
     rows.push(row);
     // Long names scroll once laid out, when the line's width is known.
     requestAnimationFrame(() => loopIfLong(scroller, canvas, width, pitch, clip.clientWidth || size.w - unit * 12 - arrowWidth));
-    if (item?.subtitle) {
+    if (item?.subtitle && item.kind !== "setting") {
       const sub = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-sub" });
       const subCanvas = document.createElement("canvas");
       // On a television the subtitle matches the list rows, so the rows keep their places.
@@ -378,13 +383,21 @@ function renderClassicMenu() {
     // An empty row still has a line's height, keeping the highlighted row in place.
     renderDots(canvas, item?.title ?? "", { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
     row.append(canvas);
+    if (item?.kind === "setting" && item.subtitle) {
+      const value = document.createElement("canvas");
+      renderDots(value, item.subtitle, { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
+      row.append(value);
+    }
     rows.push(row);
   };
   if (tall) {
     const [above, below] = CLASSIC_MENU_ROWS;
     for (let i = menu.cursor - above; i < menu.cursor; i++) plainRow(byIndex.get(i));
     selectedRows(byIndex.get(menu.cursor));
-    if (!byIndex.get(menu.cursor)?.subtitle) plainRow(null); // keep the rows below in place
+    // In lists where some items have a line beneath them (an album's artist), the others
+    // get an empty one, so the rows below keep their places as the highlight moves.
+    const hasSub = (item) => item?.subtitle && item.kind !== "setting";
+    if (menu.items.some(hasSub) && !hasSub(byIndex.get(menu.cursor))) plainRow(null);
     for (let i = menu.cursor + 1; i <= menu.cursor + below; i++) plainRow(byIndex.get(i));
   } else {
     selectedRows(byIndex.get(menu.cursor));
