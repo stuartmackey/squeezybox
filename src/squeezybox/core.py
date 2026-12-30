@@ -35,7 +35,7 @@ REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
 BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
-UP_NEXT_COUNT = 5  # queue items shown after the current track on tall layouts
+UP_NEXT_COUNT = 3  # queue items shown after the current track on tall layouts
 
 
 def display_art(url: str, artist: str = "", album: str = "") -> str:
