@@ -54,6 +54,16 @@
       </div>
     </section>
 
+    <!-- Menus in Classic mode: dot-matrix, as the original. On a strip panel, a small
+         status line and the highlighted item; on a television, a list. -->
+    <section id="cmenu" class="screen cmenu">
+      <div class="cmenu-top">
+        <div class="classic-clip"><canvas id="cmenu-crumb"></canvas></div>
+        <canvas id="cmenu-pos"></canvas>
+      </div>
+      <div id="cmenu-rows" class="cmenu-rows"></div>
+    </section>
+
     <!-- Mode D: standby clock -->
     <section id="clock" class="screen clock">
       <canvas id="clock-time"></canvas>
@@ -69,6 +79,11 @@
         <div id="ov-note" class="ov-note"></div>
       </div>
       <div id="ov-message" class="ov-message"></div>
+      <!-- Classic mode: volume and messages in dot-matrix -->
+      <div id="ov-dots" class="ov-dots">
+        <div class="ov-dots-top"><canvas id="ov-dots-label"></canvas><canvas id="ov-dots-value"></canvas></div>
+        <canvas id="ov-dots-main"></canvas>
+      </div>
     </section>
 
     <div id="ack" class="ack"></div>

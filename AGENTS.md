@@ -66,6 +66,9 @@ uv run ruff check src tests && uv run ruff format src tests
 * Presets: keys 1 to 9 and 0 (preset 10). Tap plays; hold 2 seconds saves the highlighted
   item, or the current item from Now Playing.
 * Volume controls change group volume and never exceed `volume.maximum`.
+* The display mode applies to every screen. Classic draws menus, the volume overlay and
+  messages in dot-matrix (on a TV, menus become a dot-matrix list); Minimal menus have no
+  artwork. Dot-matrix lines that would not fit shrink to the width (`fitPitch`).
 * Standby clock after `standby_timeout` without playback; navigation keys only wake,
   other keys wake and act; playback starting elsewhere wakes the display.
 

@@ -265,6 +265,25 @@ body {
 
 .classic.no-progress .classic-progress { visibility: hidden; }
 
+/* ---------- Classic menus ---------- */
+
+.cmenu {
+  padding: calc(var(--u) * 6);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--u) * 3);
+}
+
+.cmenu canvas { display: block; }
+.cmenu .classic-scroll canvas { display: inline-block; vertical-align: top; }
+.cmenu-top { display: flex; align-items: center; gap: calc(var(--u) * 4); }
+.cmenu-top canvas#cmenu-pos { flex: none; }
+.cmenu-rows { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
+.cmenu-row { display: flex; align-items: center; gap: calc(var(--u) * 3); min-width: 0; overflow: hidden; }
+.cmenu-row > canvas:last-child:not(:first-child) { margin-left: auto; flex: none; }
+.tall .cmenu-rows { gap: calc(var(--u) * 2.2); }
+
 /* ---------- Menu ---------- */
 
 .menu {
@@ -576,7 +595,30 @@ body {
   min-width: 0;
 }
 
-.tall .np.minimal .np-art { width: calc(var(--u) * 80); height: calc(var(--u) * 80); }
+/* Minimal on a television: artwork above, the title and artist centred beneath it. */
+.tall .np.minimal { flex-direction: column; justify-content: center; gap: calc(var(--u) * 7); }
+.tall .np.minimal .np-art { width: calc(var(--u) * 110); height: calc(var(--u) * 110); }
+.tall .np.minimal .np-body { flex: none; width: 100%; align-items: center; text-align: center; }
+.tall .np.minimal .marquee { max-width: 100%; }
+.tall .np.minimal .np-progress { width: 50%; margin-top: calc(var(--u) * 5); }
 
 /* Four rows above the highlighted one and six below. */
 .tall .menu-body { height: calc(var(--u) * 186); }
+
+/* Minimal menus: no artwork, and only the highlighted item keeps its subtitle. */
+.menu.minimal .menu-art { display: none; }
+.menu.minimal .menu-row:not(.selected) .menu-sub { display: none; }
+
+/* Classic mode overlays: dot-matrix lines instead of the volume bar and message text. */
+.ov-dots { display: none; }
+.overlay.classic .ov-dots {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 3);
+  width: 100%;
+  padding: 0 calc(var(--u) * 6);
+}
+.overlay.classic.volume .ov-volume,
+.overlay.classic .ov-message { display: none; }
+.ov-dots canvas { display: block; }
+.ov-dots-top { display: flex; justify-content: space-between; align-items: center; }

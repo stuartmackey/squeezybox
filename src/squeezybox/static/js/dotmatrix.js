@@ -106,3 +106,45 @@ export function render(canvas, text, { pitch, color, glow = 0.6, scale = 1, mono
   ctx.fill();
   return { width, height, pad };
 }
+
+// A dot-matrix bar, as the original drew volume: `count` columns seven dots high. Lit
+// columns are solid; the rest show only their top and bottom dots, like an outline, up
+// to `limit` (a volume limit), beyond which only the bottom dot shows, in `faint`.
+export function renderBar(canvas, { count, lit, limit = count, pitch, color, dim, faint = dim, glow = 0.5, scale = 1 }) {
+  const pad = Math.ceil(pitch * 0.6);
+  const width = Math.ceil(count * pitch + pad * 2);
+  const height = Math.ceil(7 * pitch + pad * 2);
+  canvas.width = Math.ceil(width * scale);
+  canvas.height = Math.ceil(height * scale);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const radius = pitch * 0.36;
+  const dots = (x, rows) => {
+    for (const y of rows) {
+      const cx = pad + x * pitch + pitch / 2;
+      const cy = pad + y * pitch + pitch / 2;
+      ctx.moveTo(cx + radius, cy);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    }
+  };
+  ctx.beginPath();
+  ctx.fillStyle = faint;
+  for (let x = Math.max(lit, limit); x < count; x++) dots(x, [6]);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.fillStyle = dim;
+  for (let x = lit; x < Math.min(limit, count); x++) dots(x, [0, 6]);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.fillStyle = color;
+  if (glow > 0) {
+    ctx.shadowColor = color;
+    ctx.shadowBlur = pitch * glow;
+  }
+  for (let x = 0; x < lit; x++) dots(x, [0, 1, 2, 3, 4, 5, 6]);
+  ctx.fill();
+  return { width, height, pad };
+}

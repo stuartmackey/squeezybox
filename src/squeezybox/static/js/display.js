@@ -2,7 +2,7 @@
 
 import { Connection, attachKeyboard, formatTime } from "./client.js";
 import { DemoConnection } from "./demo.js";
-import { render as renderDots } from "./dotmatrix.js";
+import { columns as dotColumns, render as renderDots, renderBar } from "./dotmatrix.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -19,8 +19,13 @@ const TALL_RATIO = 2.5;
 const PANEL_RATIO = 515 / 1920;
 // Menu rows shown above and below the highlighted one.
 const MENU_ROWS = { strip: [1, 2], tall: [4, 6] };
+// Classic menus on a television: a dot-matrix list with this many rows above and below.
+const CLASSIC_MENU_ROWS = [3, 3];
+const CLASSIC_LIST = 2.0; // dot pitch of the other rows in that list, in --u
+// Classic text is larger on a television, keeping the status line within the width.
+const classicGrow = () => (tall ? 1.4 : 1);
 // Set from the server's colour scheme (Settings > Colour); turquoise until then.
-let COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b" };
+let COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b", track: "#183a3a" };
 let themeId = "";
 const SOURCE_NAMES = { spotify: "Spotify", radio: "Radio", line_in: "Line-in", tv: "TV", streaming: "Streaming" };
 const ICONS = {
@@ -88,6 +93,13 @@ addEventListener("message", (event) => {
 
 const pixelScale = () => Math.min(2, (window.devicePixelRatio || 1) * Math.max(scale, 0.5));
 
+// A dot pitch no larger than `pitch` at which `text` fits in `width` (padding included),
+// so lines such as a long date shrink rather than being cut off.
+function fitPitch(text, pitch, width = size.w - unit * 12, monoDigits = false) {
+  const cols = dotColumns(text, { monoDigits }).length + 1.2;
+  return Math.min(pitch, width / cols);
+}
+
 // ---------- Marquee ----------
 
 function setMarquee(container, text) {
@@ -133,9 +145,10 @@ function applyTheme(theme) {
   const root = document.documentElement.style;
   for (const key of ["primary", "secondary", "muted", "track", "active"]) root.setProperty(`--${key}`, theme[key]);
   root.setProperty("--glow-rgb", theme.glow);
-  COLORS = { primary: theme.primary, secondary: theme.secondary, muted: theme.muted };
+  COLORS = { primary: theme.primary, secondary: theme.secondary, muted: theme.muted, track: theme.track };
   lastClock = "";
   lastClassic = "";
+  lastClassicMenu = "";
   $("classic-time").dataset.text = "";
 }
 
@@ -151,13 +164,13 @@ function onState(next) {
 
 function activeScreen() {
   if (state.standby) return "clock";
-  if (state.view === "menu") return "menu";
+  if (state.view === "menu") return state.mode === "classic" ? "cmenu" : "menu";
   return state.mode === "classic" ? "classic" : "np";
 }
 
 function renderAll() {
   const screen = activeScreen();
-  for (const id of ["np", "classic", "menu", "clock"]) $(id).classList.toggle("active", id === screen);
+  for (const id of ["np", "classic", "menu", "cmenu", "clock"]) $(id).classList.toggle("active", id === screen);
   $("dimmer").style.opacity = String(1 - (state.brightness ?? 1));
   if (screen === "np") {
     renderNowPlaying();
@@ -165,6 +178,7 @@ function renderAll() {
   }
   if (screen === "classic") renderClassic();
   if (screen === "menu") renderMenu();
+  if (screen === "cmenu") renderClassicMenu();
   if (screen === "clock") renderClock(true);
   renderOverlay();
   tick();
@@ -280,30 +294,102 @@ function renderClassic() {
   if (key === lastClassic) return;
   lastClassic = key;
   const ps = pixelScale();
-  const grow = tall ? 1.25 : 1;
+  const grow = classicGrow();
   renderDots($("classic-line1"), line1, { pitch: unit * CLASSIC_SMALL * grow, color: COLORS.secondary, scale: ps, glow: 0.4 });
   // Our panel is taller than the original's, so the artist and album get a line of their own.
   renderDots($("classic-line3"), line3, { pitch: unit * CLASSIC_SUB * grow, color: COLORS.secondary, scale: ps, glow: 0.4 });
 
   const scroller = $("classic-scroll");
-  scroller.classList.remove("scrolling");
   scroller.querySelectorAll("canvas:not(#classic-line2)").forEach((c) => c.remove());
   const main = $("classic-line2");
   const pitch = unit * CLASSIC_PITCH * grow;
   const { width } = renderDots(main, title, { pitch, color: COLORS.primary, scale: ps });
-  const clipWidth = size.w - unit * 12;
-  if (width > clipWidth) {
-    const copy = document.createElement("canvas");
-    copy.width = main.width;
-    copy.height = main.height;
-    copy.style.cssText = main.style.cssText + `;margin-left:${pitch * 3}px`;
-    copy.getContext("2d").drawImage(main, 0, 0);
-    scroller.append(copy);
-    const distance = width + pitch * 3;
-    scroller.style.setProperty("--distance", `${-distance}px`);
-    scroller.style.setProperty("--duration", `${distance / (pitch * 2.6)}s`); // about 2.6 dot columns a second
-    scroller.classList.add("scrolling");
+  loopIfLong(scroller, main, width, pitch, size.w - unit * 12);
+}
+
+// Dot-matrix text too wide for its line scrolls round, as on the original: a copy is
+// placed after it and the pair slides left on a loop.
+function loopIfLong(scroller, canvas, width, pitch, clipWidth) {
+  scroller.classList.remove("scrolling");
+  if (width <= clipWidth) return;
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  copy.style.cssText = canvas.style.cssText + `;margin-left:${pitch * 3}px`;
+  copy.getContext("2d").drawImage(canvas, 0, 0);
+  scroller.append(copy);
+  const distance = width + pitch * 3;
+  scroller.style.setProperty("--distance", `${-distance}px`);
+  scroller.style.setProperty("--duration", `${distance / (pitch * 2.6)}s`); // about 2.6 dot columns a second
+  scroller.classList.add("scrolling");
+}
+
+// Classic menus. The strip panel shows what the original did: the breadcrumb and
+// position small, the highlighted item large with an arrow if it opens, and its
+// subtitle beneath. A television shows a list, the highlighted item large among dimmer
+// neighbours, which stay in fixed rows so the list does not jump.
+let lastClassicMenu = "";
+function renderClassicMenu() {
+  const menu = state.menu;
+  if (!menu) return;
+  const key = JSON.stringify([menu.breadcrumb, menu.cursor, menu.total, menu.items, size, tall, themeId]);
+  if (key === lastClassicMenu) return;
+  lastClassicMenu = key;
+  const ps = pixelScale();
+  const grow = classicGrow();
+  const small = { pitch: unit * CLASSIC_SMALL * grow, color: COLORS.secondary, scale: ps, glow: 0.4 };
+  renderDots($("cmenu-crumb"), menu.breadcrumb.join(" / ").toUpperCase(), small);
+  renderDots($("cmenu-pos"), menu.total > 1 ? `${menu.cursor + 1} OF ${menu.total}` : "", small);
+
+  const byIndex = new Map(menu.items.map((item) => [item.index, item]));
+  const rows = [];
+  const selectedRows = (item) => {
+    const row = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-selected" });
+    const clip = Object.assign(document.createElement("div"), { className: "classic-clip" });
+    const scroller = Object.assign(document.createElement("div"), { className: "classic-scroll" });
+    const canvas = document.createElement("canvas");
+    scroller.append(canvas);
+    clip.append(scroller);
+    row.append(clip);
+    const pitch = unit * CLASSIC_PITCH * grow;
+    const { width } = renderDots(canvas, item?.title ?? "", { pitch, color: COLORS.primary, scale: ps });
+    let arrowWidth = 0;
+    if (item?.browsable) {
+      const arrow = document.createElement("canvas");
+      arrowWidth = renderDots(arrow, ">", { pitch, color: COLORS.secondary, scale: ps, glow: 0.4 }).width;
+      row.append(arrow);
+    }
+    rows.push(row);
+    // Long names scroll once laid out, when the line's width is known.
+    requestAnimationFrame(() => loopIfLong(scroller, canvas, width, pitch, clip.clientWidth || size.w - unit * 12 - arrowWidth));
+    if (item?.subtitle) {
+      const sub = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-sub" });
+      const subCanvas = document.createElement("canvas");
+      // On a television the subtitle matches the list rows, so the rows keep their places.
+      const subPitch = tall ? CLASSIC_LIST : CLASSIC_SUB;
+      renderDots(subCanvas, item.subtitle, { pitch: unit * subPitch, color: COLORS.secondary, scale: ps, glow: 0.4 });
+      sub.append(subCanvas);
+      rows.push(sub);
+    }
+  };
+  const plainRow = (item) => {
+    const row = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-other" });
+    const canvas = document.createElement("canvas");
+    // An empty row still has a line's height, keeping the highlighted row in place.
+    renderDots(canvas, item?.title ?? "", { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
+    row.append(canvas);
+    rows.push(row);
+  };
+  if (tall) {
+    const [above, below] = CLASSIC_MENU_ROWS;
+    for (let i = menu.cursor - above; i < menu.cursor; i++) plainRow(byIndex.get(i));
+    selectedRows(byIndex.get(menu.cursor));
+    if (!byIndex.get(menu.cursor)?.subtitle) plainRow(null); // keep the rows below in place
+    for (let i = menu.cursor + 1; i <= menu.cursor + below; i++) plainRow(byIndex.get(i));
+  } else {
+    selectedRows(byIndex.get(menu.cursor));
   }
+  $("cmenu-rows").replaceChildren(...rows);
 }
 
 function renderMenu() {
@@ -317,6 +403,7 @@ function renderMenu() {
   const withArt = menu.items.some((item) => item.art_url);
   const menuEl = $("menu");
   menuEl.classList.toggle("no-art", !withArt);
+  menuEl.classList.toggle("minimal", state.mode === "minimal");
   const img = $("menu-art-img");
   const selectedArt = artOrEmpty(selected?.art_url);
   if (withArt && selectedArt) {
@@ -383,11 +470,14 @@ function renderClock(force = false) {
   if (key === lastClock) return;
   lastClock = key;
   const ps = pixelScale();
-  const pitch = unit * (showDate ? 6.2 : 7.2) * (tall ? 1.3 : 1);
+  const pitch = fitPitch(time, unit * (showDate ? 6.2 : 7.2) * (tall ? 1.3 : 1), undefined, true);
   renderDots($("clock-time"), time, { pitch, color: COLORS.primary, scale: ps, monoDigits: true, glow: 0.7 });
   const dateCanvas = $("clock-date");
   dateCanvas.style.display = showDate ? "block" : "none";
-  if (showDate) renderDots(dateCanvas, date, { pitch: unit * 2.4 * (tall ? 1.3 : 1), color: COLORS.muted, scale: ps, glow: 0.3 });
+  if (showDate) {
+    const datePitch = fitPitch(date, unit * 2.4 * (tall ? 1.3 : 1));
+    renderDots(dateCanvas, date, { pitch: datePitch, color: COLORS.muted, scale: ps, glow: 0.3 });
+  }
 }
 
 function renderOverlay() {
@@ -399,8 +489,11 @@ function renderOverlay() {
     el.classList.remove("active");
     return;
   }
-  el.className = `overlay active ${ov.kind}`;
-  if (ov.kind === "volume") {
+  const classic = state.mode === "classic";
+  el.className = `overlay active ${ov.kind}${classic ? " classic" : ""}`;
+  if (classic) {
+    renderClassicOverlay(ov);
+  } else if (ov.kind === "volume") {
     el.classList.toggle("muted", ov.muted);
     $("ov-number").textContent = ov.muted ? "Muted" : String(ov.volume);
     const segments = 25;
@@ -414,6 +507,40 @@ function renderOverlay() {
     $("ov-message").textContent = ov.text;
   }
   overlayTimer = setTimeout(() => el.classList.remove("active"), remaining);
+}
+
+// Classic mode overlays in dot-matrix: volume as the original showed it, a small label
+// and value above a bar; messages as one large line, smaller if they would not fit.
+function renderClassicOverlay(ov) {
+  const ps = pixelScale();
+  const grow = classicGrow();
+  const width = $("ov-dots").clientWidth - unit * 12 || size.w - unit * 12; // inside its padding
+  const small = { pitch: unit * CLASSIC_SMALL * grow, color: COLORS.secondary, scale: ps, glow: 0.4 };
+  const main = $("ov-dots-main");
+  if (ov.kind === "volume") {
+    renderDots($("ov-dots-label"), "VOLUME", small);
+    const value = ov.muted ? "MUTED" : ov.at_limit ? `${ov.volume} - LIMIT` : String(ov.volume);
+    renderDots($("ov-dots-value"), value, { ...small, monoDigits: true });
+    // The bar spans the line: one column for each step of volume it can show.
+    const pitch = unit * CLASSIC_PITCH * grow * 0.7;
+    const count = Math.floor(width / pitch - 1.2);
+    renderBar(main, {
+      count,
+      lit: ov.muted ? 0 : Math.round((ov.volume / 100) * count),
+      limit: ov.maximum ? Math.round((ov.maximum / 100) * count) : count,
+      pitch,
+      color: COLORS.primary,
+      dim: COLORS.muted,
+      faint: COLORS.track,
+      scale: ps,
+    });
+  } else {
+    renderDots($("ov-dots-label"), "", small);
+    renderDots($("ov-dots-value"), "", small);
+    const text = ov.text ?? "";
+    const pitch = Math.max(unit * CLASSIC_SMALL, fitPitch(text, unit * CLASSIC_PITCH * grow, width));
+    renderDots(main, text, { pitch, color: COLORS.primary, scale: ps });
+  }
 }
 
 // ---------- Live progress ----------
@@ -443,7 +570,7 @@ function tick() {
     const canvas = $("classic-time");
     if (canvas.dataset.text !== t + size.h) {
       canvas.dataset.text = t + size.h;
-      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL * (tall ? 1.25 : 1), color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
+      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL * classicGrow(), color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
     }
   }
 }
