@@ -22,6 +22,7 @@ from . import library
 from .backend import BackendError, SonosBackend
 from .discovery import discover_speakers, read_topology
 from .models import Capabilities, LibraryItem, Page, Playback, Room, Track
+from .nowplaying import stream_key
 
 log = logging.getLogger(__name__)
 
@@ -191,9 +192,10 @@ class SocoBackend(SonosBackend):
         source = SOURCES.get(speaker.music_source_from_uri(uri), "unknown") if uri else "none"
         title = track.get("title") or ""
         artist = track.get("artist") or ""
-        station = ""
+        station = stream = ""
         if source == "radio":
             station = media.get("channel") or ""
+            stream = stream_key(uri)
             if not artist and " - " in title:
                 artist, _, title = title.partition(" - ")
         shuffle, repeat = PLAY_MODES_BACK.get(speaker.play_mode, (False, "none"))
@@ -209,6 +211,7 @@ class SocoBackend(SonosBackend):
                 art_url=track.get("album_art") or "",
                 duration=parse_hms(track.get("duration")),
                 station=station,
+                stream=stream,
             ),
             source=source,
             elapsed=parse_hms(track.get("position")),

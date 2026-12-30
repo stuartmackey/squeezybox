@@ -28,6 +28,7 @@ from ..core import Controller
 from ..inputs.actions import REPEATABLE
 from ..inputs.keyboard import build_keymap
 from ..sonos.mock import MockBackend
+from ..sonos.nowplaying import BauerNowPlaying
 from .artwork import ArtworkError, ArtworkProxy
 from .lookup import ArtworkLookup
 
@@ -105,6 +106,8 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
     speaker_misses: dict[str, float] = {}  # artwork URLs the speaker had none for
     build = static_build()
     dates = album_dates(config, controller, lookup)
+    if config.sonos.radio_lookup and controller.backend.name == "real":
+        controller.radio_lookup = BauerNowPlaying(on_update=controller.request_refresh)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -118,6 +121,8 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         await proxy.close()
         if lookup:
             await lookup.close()
+        if controller.radio_lookup:
+            await controller.radio_lookup.close()
 
     app = FastAPI(title="Squeezybox", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.controller = controller
@@ -248,6 +253,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         # browser files reloads itself (see client.js).
         await ws.send_json({"type": "hello", "build": build})
         queue = controller.subscribe()
+        client = f"{ws.client.host if ws.client else '?'}:{id(ws)}"
 
         async def sender() -> None:
             while True:
@@ -267,6 +273,11 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
                         action if isinstance(action, str) else None,
                     )
                     continue
+                if message.get("type") == "display_info":
+                    info = message.get("info")
+                    if isinstance(info, dict):
+                        controller.record_display(client, info)
+                    continue
                 name, args = message.get("action"), message.get("args") or {}
                 if isinstance(name, str) and isinstance(args, dict):
                     result = await controller.dispatch(name, args)
@@ -277,6 +288,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
             log.info("Closing WebSocket after invalid message")
         finally:
             controller.unsubscribe(queue)
+            controller.forget_display(client)
             send_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await send_task

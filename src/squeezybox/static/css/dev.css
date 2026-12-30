@@ -196,3 +196,13 @@ button.inline { min-height: 28px; padding: 2px 10px; text-transform: none; lette
 
 .keys { font: 12.5px/1.6 ui-monospace, monospace; color: var(--text); }
 .key-row.unmapped { color: var(--warn); }
+
+/* Display simulation */
+.sim-panel { grid-column: 1 / -1; }
+.sim-panel .seg button { flex: 1 1 0; min-width: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.sim-panel .seg button small { font-size: 11px; color: var(--dim); }
+.sim-panel .seg button.on { border-color: var(--accent); background: #1f3634; color: #fff; }
+.sim-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 8px; }
+.sim-fields label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 13px; }
+.sim-fields input { font: inherit; width: 9em; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; }
+.sim-state { font-size: 12px; color: var(--accent); text-transform: none; letter-spacing: 0; }

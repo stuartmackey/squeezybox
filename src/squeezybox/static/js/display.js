@@ -3,6 +3,8 @@
 import { Connection, attachKeyboard, formatTime } from "./client.js";
 import { DemoConnection } from "./demo.js";
 import { columns as dotColumns, render as renderDots, renderBar } from "./dotmatrix.js";
+import { resetScrollers, scrollText } from "./scroll.js";
+import { Simulation } from "./simulate.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -43,6 +45,7 @@ let overlayTimer = null;
 let lastMenuKey = "";
 let lastClock = "";
 let lastClassic = "";
+let lastClockPitch = 0;
 
 watchArt("np-art-img", () => $("np").classList.add("no-art"));
 watchArt("menu-art-img", (img) => (img.style.visibility = "hidden"));
@@ -51,6 +54,19 @@ const showOnline = (online) => $("offline").classList.toggle("active", !online);
 const conn = params.has("demo")
   ? new DemoConnection(onState, showOnline, params)
   : new Connection(onState, showOnline);
+
+// Physical display simulation (simulate.js): never on the /dev preview. The address can
+// force it on or off and choose the profile and layout, for testing.
+const simOverrides = {};
+if (params.has("sim")) simOverrides.enabled = params.get("sim") === "1";
+for (const key of ["profile", "layout"]) if (params.has(key)) simOverrides[key] = params.get(key);
+for (const key of ["enclosure", "calibrate", "diagnostics", "large_alternate"]) {
+  if (params.has(key)) simOverrides[key] = params.get(key) === "1";
+}
+for (const key of ["calibration", "hybrid_seconds"]) if (params.has(key)) simOverrides[key] = Number(params.get(key));
+const sim = new Simulation({ allowed: !params.has("preview"), overrides: simOverrides, send: (action, args) => conn.send(action, args) });
+let simLayout = null;
+
 if (!params.has("demo")) {
   attachKeyboard(window, (action, args) => conn.send(action, args), (key, code, action) => conn.reportKey(key, code, action));
 }
@@ -59,9 +75,12 @@ if (!params.has("demo")) {
 
 // TV mode fills the window, whatever its size; otherwise the stage is the panel's
 // resolution (or the /dev preview's choice), scaled to fit.
+// With display simulation on, the stage is a candidate panel's native resolution, scaled
+// to that panel's physical size on the television.
 function applySize() {
   const key = resolutionOverride || state?.resolution || "1920x515";
-  const [w, h] = state?.tv_mode ? [innerWidth, innerHeight] : key.split("x").map(Number);
+  const geo = sim.geometry();
+  const [w, h] = geo ? [geo.w, geo.h] : state?.tv_mode ? [innerWidth, innerHeight] : key.split("x").map(Number);
   size = { w, h };
   tall = w / h < TALL_RATIO;
   unit = tall ? (w * PANEL_RATIO) / 100 : h / 100;
@@ -69,11 +88,20 @@ function applySize() {
   stage.style.width = `${w}px`;
   stage.style.height = `${h}px`;
   document.documentElement.style.setProperty("--u", `${unit}px`);
-  scale = Math.min(innerWidth / w, innerHeight / h);
-  stage.style.transform = `translate(${(-w * scale) / 2}px, ${(-h * scale) / 2}px) scale(${scale})`;
+  if (geo) {
+    scale = geo.scale;
+    stage.style.transform = `translate(${geo.x - innerWidth / 2}px, ${geo.y - innerHeight / 2}px) scale(${scale})`;
+  } else {
+    scale = Math.min(innerWidth / w, innerHeight / h);
+    stage.style.transform = `translate(${(-w * scale) / 2}px, ${(-h * scale) / 2}px) scale(${scale})`;
+  }
   lastClock = "";
   lastClassic = "";
+  lastClassicMenu = "";
   for (const el of document.querySelectorAll(".marquee")) el.dataset.key = "";
+  resetScrollers();
+  alternation.key = "";
+  if (!params.has("preview")) conn.reportDisplay?.(sim.report(stage));
 }
 
 addEventListener("resize", () => {
@@ -157,19 +185,64 @@ function onState(next) {
   acknowledgeKey(next);
   state = next;
   applyTheme(next.theme);
-  if (firstState || resolutionChanged) applySize();
+  const simChanged = sim.update(next.simulation);
+  // Choosing the hybrid layout starts it on the artwork, as a new track would.
+  if (sim.layout() !== simLayout) {
+    simLayout = sim.layout();
+    hybrid.key = null;
+  }
+  if (firstState || resolutionChanged || simChanged) applySize();
   renderAll();
+}
+
+// The display mode, or the one a simulated layout stands for: menus, overlays and
+// messages follow it, as they follow the display mode.
+function displayMode() {
+  switch (sim.layout()) {
+    case "artwork": return "artwork";
+    case "classic": return "classic";
+    case "hybrid": return hybridPhase() === "art" ? "artwork" : "classic";
+    case "large": return "minimal";
+    default: return state.mode;
+  }
 }
 
 function activeScreen() {
   if (state.standby) return "clock";
-  if (state.view === "menu") return state.mode === "classic" ? "cmenu" : "menu";
-  return state.mode === "classic" ? "classic" : "np";
+  const mode = displayMode();
+  if (state.view === "menu") return mode === "classic" ? "cmenu" : "menu";
+  if (sim.layout() === "standby") return "clock";
+  if (sim.layout() === "large") return "large";
+  return mode === "classic" ? "classic" : "np";
+}
+
+// Hybrid layout: artwork and track details when a track starts, then Classic after the
+// chosen time. Only a different track restarts it, not other updates (artwork arriving,
+// elapsed time, pausing).
+const hybrid = { key: null, start: 0, timer: null };
+function hybridPhase() {
+  const pb = state.playback;
+  const t = pb?.track;
+  const key = pb?.online ? JSON.stringify([state.room?.id, t.title, t.artist, t.album, t.station, pb.queue_position]) : "offline";
+  const now = performance.now();
+  if (key !== hybrid.key) {
+    hybrid.key = key;
+    hybrid.start = now;
+  }
+  const left = hybrid.start + sim.settings.hybrid_seconds * 1000 - now;
+  clearTimeout(hybrid.timer);
+  if (left <= 0) return "classic";
+  hybrid.timer = setTimeout(() => {
+    stage.classList.add("slow-fade");
+    renderAll();
+    setTimeout(() => stage.classList.remove("slow-fade"), 1600);
+  }, left + 20);
+  return "art";
 }
 
 function renderAll() {
   const screen = activeScreen();
-  for (const id of ["np", "classic", "menu", "cmenu", "clock"]) $(id).classList.toggle("active", id === screen);
+  for (const id of ["np", "classic", "menu", "cmenu", "clock", "large"]) $(id).classList.toggle("active", id === screen);
   $("dimmer").style.opacity = String(1 - (state.brightness ?? 1));
   if (screen === "np") {
     renderNowPlaying();
@@ -179,8 +252,26 @@ function renderAll() {
   if (screen === "menu") renderMenu();
   if (screen === "cmenu") renderClassicMenu();
   if (screen === "clock") renderClock(true);
+  if (screen === "large") renderLarge();
   renderOverlay();
   tick();
+  sim.render({ stage, screen, ...capHeight(screen) });
+}
+
+// The main line's capital height in stage pixels, for the simulation's diagnostics.
+// A dot-matrix capital is seven dots high: six pitches plus a dot.
+function capHeight(screen) {
+  const dots = (pitch) => pitch * 6.72;
+  const font = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) * 0.705;
+  switch (screen) {
+    case "np": return { capHeight: font(".np-title"), capLabel: "title" };
+    case "classic": return { capHeight: dots(unit * CLASSIC_PITCH), capLabel: "title" };
+    case "cmenu": return { capHeight: dots(unit * CLASSIC_PITCH), capLabel: "highlighted item" };
+    case "clock": return { capHeight: dots(lastClockPitch), capLabel: "time" };
+    case "menu": return { capHeight: unit * 15 * 0.705, capLabel: "highlighted item" };
+    case "large": return { capHeight: font(sim.settings.large_alternate ? "#large-single" : "#large-title"), capLabel: "title" };
+    default: return {};
+  }
 }
 
 function trackText() {
@@ -223,7 +314,7 @@ function renderNowPlaying() {
   const np = $("np");
   const pb = state.playback;
   const text = trackText();
-  const minimal = state.mode === "minimal";
+  const minimal = displayMode() === "minimal";
   np.classList.toggle("minimal", minimal);
   setMarquee(document.querySelector(".np-title"), text.title);
   setMarquee(document.querySelector(".np-artist"), text.artist || "");
@@ -290,7 +381,8 @@ function renderClassic() {
   const key = JSON.stringify([line1, title, line3, size, upNext, themeId]);
   const timed = pb?.online && pb.track.duration > 0;
   $("classic").classList.toggle("no-progress", !timed);
-  $("classic-time").style.visibility = timed ? "visible" : "hidden";
+  // Untimed (radio): no time or progress box, so the status line has the whole width.
+  $("classic-time").style.display = timed ? "" : "none";
   if (key === lastClassic) return;
   lastClassic = key;
   const ps = pixelScale();
@@ -446,7 +538,7 @@ function renderMenu() {
   const withArt = menu.items.some((item) => item.art_url);
   const menuEl = $("menu");
   menuEl.classList.toggle("no-art", !withArt);
-  menuEl.classList.toggle("minimal", state.mode === "minimal");
+  menuEl.classList.toggle("minimal", displayMode() === "minimal");
   const img = $("menu-art-img");
   const selectedArt = artOrEmpty(selected?.art_url);
   if (withArt && selectedArt) {
@@ -521,6 +613,7 @@ function renderClock(force = false) {
   lastClock = key;
   const ps = pixelScale();
   const pitch = fitPitch(time, unit * (showDate ? 6.2 : 7.2) * (tall ? 1.3 : 1), undefined, true);
+  lastClockPitch = pitch;
   renderDots($("clock-time"), time, { pitch, color: COLORS.primary, scale: ps, monoDigits: true, glow: 0.7 });
   const dateCanvas = $("clock-date");
   dateCanvas.style.display = showDate ? "block" : "none";
@@ -539,7 +632,7 @@ function renderOverlay() {
     el.classList.remove("active");
     return;
   }
-  const classic = state.mode === "classic";
+  const classic = displayMode() === "classic";
   el.className = `overlay active ${ov.kind}${classic ? " classic" : ""}`;
   if (classic) {
     renderClassicOverlay(ov);
@@ -567,9 +660,11 @@ function renderClassicOverlay(ov) {
   const small = { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 };
   const main = $("ov-dots-main");
   if (ov.kind === "volume") {
-    renderDots($("ov-dots-label"), "VOLUME", small);
-    const value = ov.muted ? "MUTED" : ov.at_limit ? `${ov.volume} - LIMIT` : String(ov.volume);
-    renderDots($("ov-dots-value"), value, { ...small, monoDigits: true });
+    // One line, "VOLUME 24", as large as the bar beneath it; then the bar.
+    const value = ov.muted ? "VOLUME - MUTED" : ov.at_limit ? `VOLUME ${ov.volume} - LIMIT` : `VOLUME ${ov.volume}`;
+    const heading = unit * CLASSIC_PITCH * 0.8;
+    renderDots($("ov-dots-label"), value, { pitch: heading, color: COLORS.primary, scale: ps, glow: 0.5, monoDigits: true });
+    renderDots($("ov-dots-value"), "", small);
     // The bar spans the line: one column for each step of volume it can show.
     const pitch = unit * CLASSIC_PITCH * 0.7;
     const count = Math.floor(width / pitch - 1.2);
@@ -590,6 +685,51 @@ function renderClassicOverlay(ov) {
     const pitch = Math.max(unit * CLASSIC_SMALL, fitPitch(text, unit * CLASSIC_PITCH, width));
     renderDots(main, text, { pitch, color: COLORS.primary, scale: ps });
   }
+}
+
+// Large text: the title and artist on two lines, or, with "alternate" chosen, one line
+// at the largest size showing each in turn. Long lines scroll; type never shrinks.
+const alternation = { key: "", index: 0, timer: null };
+function renderLarge() {
+  const text = trackText();
+  const pb = state.playback;
+  const large = $("large");
+  const alternate = Boolean(sim.settings.large_alternate);
+  large.classList.toggle("alternate", alternate);
+  large.classList.toggle("paused", pb?.state !== "playing");
+  $("large-progress").classList.toggle("hidden", !(pb?.online && pb.track.duration > 0));
+  const second = text.artist || text.album || "";
+  if (!alternate) {
+    clearTimeout(alternation.timer);
+    alternation.key = "";
+    scrollText($("large-title"), text.title, unit);
+    scrollText($("large-artist"), second, unit);
+    return;
+  }
+  const lines = [text.title, second].filter(Boolean);
+  const key = JSON.stringify(lines);
+  if (key === alternation.key) return;
+  alternation.key = key;
+  alternation.index = 0;
+  showAlternate(lines);
+}
+
+function showAlternate(lines) {
+  clearTimeout(alternation.timer);
+  const line = $("large-single");
+  const index = alternation.index % lines.length;
+  line.classList.toggle("artist", index === 1);
+  const cycle = scrollText(line, lines[index], unit);
+  if (lines.length < 2) return;
+  // Each line stays for one full scroll, or six seconds if it fits.
+  alternation.timer = setTimeout(() => {
+    line.classList.add("fade");
+    alternation.timer = setTimeout(() => {
+      alternation.index++;
+      line.classList.remove("fade");
+      showAlternate(lines);
+    }, 500);
+  }, Math.max(6000, cycle - 400));
 }
 
 // ---------- Live progress ----------
@@ -613,6 +753,8 @@ function tick() {
     $("np-bar-fill").style.transform = `scaleX(${fraction})`;
     $("np-elapsed").textContent = formatTime(elapsed);
     $("np-remaining").textContent = `-${formatTime(pb.track.duration - elapsed)}`;
+  } else if (screen === "large") {
+    $("large-bar-fill").style.transform = `scaleX(${fraction})`;
   } else if (screen === "classic") {
     $("classic-progress-fill").style.setProperty("--progress", `${fraction * 100}%`);
     const t = `-${formatTime(Math.max(0, pb.track.duration - elapsed))}`;
@@ -627,5 +769,6 @@ function tick() {
 setInterval(tick, 250);
 document.fonts.ready.then(() => {
   for (const el of document.querySelectorAll(".marquee")) el.dataset.key = "";
+  resetScrollers();
   if (state) renderAll();
 });

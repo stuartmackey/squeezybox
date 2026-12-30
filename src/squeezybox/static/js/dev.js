@@ -207,6 +207,7 @@ function onState(next) {
     $("bright").value = state.brightness;
     $("bright-out").textContent = `${Math.round(state.brightness * 100)}%`;
   }
+  renderSimulation();
   renderMeta();
   renderRooms();
   renderPresets();
@@ -308,10 +309,79 @@ $("rediscover").addEventListener("click", async () => {
   $("rediscover").textContent = "Rediscover";
 });
 
+// ---------- Display simulation ----------
+
+const simulate = (change) => send("set_simulation", change);
+
+for (const button of document.querySelectorAll("[data-profile]")) {
+  button.addEventListener("click", () => {
+    const profile = button.dataset.profile;
+    simulate(profile === "off" ? { enabled: false } : { enabled: true, profile });
+  });
+}
+for (const button of document.querySelectorAll("[data-layout]")) {
+  button.addEventListener("click", () => simulate({ layout: button.dataset.layout }));
+}
+for (const button of document.querySelectorAll("[data-toggle]")) {
+  button.addEventListener("click", () => {
+    const key = button.dataset.toggle;
+    simulate({ [key]: !state.simulation[key] });
+  });
+}
+for (const button of document.querySelectorAll("[data-cal]")) {
+  button.addEventListener("click", () => {
+    const value = button.dataset.cal;
+    simulate(value === "reset" ? { calibration: 1 } : { calibration_scale: Number(value) });
+  });
+}
+$("sim-measured-apply").addEventListener("click", () => {
+  const measured = Number($("sim-measured").value);
+  if (measured >= 50 && measured <= 200) {
+    simulate({ calibration_scale: 100 / measured });
+    $("sim-measured").value = "";
+  }
+});
+for (const [id, key] of [["sim-hybrid", "hybrid_seconds"], ["sim-diagonal", "tv_diagonal"]]) {
+  $(id).addEventListener("change", (e) => {
+    const value = Number(e.target.value);
+    if (Number.isFinite(value) && value > 0) simulate({ [key]: value });
+  });
+}
+
+function renderSimulation() {
+  const sim = state.simulation;
+  if (!sim) return;
+  for (const button of document.querySelectorAll("[data-profile]")) {
+    const profile = button.dataset.profile;
+    button.classList.toggle("on", profile === "off" ? !sim.enabled : sim.enabled && sim.profile === profile);
+  }
+  for (const button of document.querySelectorAll("[data-layout]")) button.classList.toggle("on", sim.layout === button.dataset.layout);
+  for (const button of document.querySelectorAll("[data-toggle]")) button.classList.toggle("on", Boolean(sim[button.dataset.toggle]));
+  for (const [id, key] of [["sim-hybrid", "hybrid_seconds"], ["sim-diagonal", "tv_diagonal"]]) {
+    if (document.activeElement !== $(id)) $(id).value = sim[key];
+  }
+  const profile = sim.profiles[sim.profile];
+  $("sim-state").textContent = sim.enabled ? `${profile.name}, ${sim.layouts[sim.layout]}` : "off";
+  $("sim-cal-value").textContent = `factor ${sim.calibration.toFixed(3)}`;
+}
+
+// What the display pages measured: the television's viewport, screen and pixel ratio.
+function renderScreens(displays) {
+  $("sim-screen").textContent = displays.length
+    ? displays.map((d) => {
+        const s = d.simulation;
+        const shown = s ? `, simulated ${s.native.join(" × ")} drawn at ${s.rendered.join(" × ")} px (${s.px_per_mm} px per mm)` : "";
+        return `Display: screen ${d.screen.join(" × ")}, viewport ${d.viewport.join(" × ")}, pixel ratio ${d.device_pixel_ratio}${shown}`;
+      }).join(". ")
+    : "No display page is open.";
+}
+
 async function refreshDiagnostics() {
   try {
     const response = await fetch("/api/diagnostics");
-    $("diag").textContent = JSON.stringify(await response.json(), null, 2);
+    const diagnostics = await response.json();
+    renderScreens(diagnostics.displays || []);
+    $("diag").textContent = JSON.stringify(diagnostics, null, 2);
   } catch {
     $("diag").textContent = "Server unavailable";
   }

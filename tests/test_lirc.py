@@ -106,7 +106,23 @@ async def test_held_number_saves_preset(clock):
         clock.advance(0.11)
         remote._frame(0x7689F00F)
         remote.poll_holds()
-    clock.advance(0.3)
+    clock.advance(0.5)
     remote.poll_release()
     await settle()
-    assert rec.actions == [("preset_save", {"slot": 1})]
+    assert rec.actions == [("preset_holding", {"slot": 1}), ("preset_save", {"slot": 1})]
+
+
+async def test_hold_survives_missed_repeats(clock):
+    """An old remote can miss a few repeat frames; that must not end the hold."""
+    rec, remote = make(clock)
+    remote._frame(0x7689F00F)  # 1
+    for step in range(20):
+        clock.advance(0.33 if step in (5, 12) else 0.11)  # two missed repeats, twice
+        remote.poll_release()
+        remote._frame(0x7689F00F)
+        remote.poll_holds()
+    clock.advance(0.5)
+    remote.poll_release()
+    await settle()
+    assert ("preset_recall", {"slot": 1}) not in rec.actions
+    assert rec.actions[-1] == ("preset_save", {"slot": 1})

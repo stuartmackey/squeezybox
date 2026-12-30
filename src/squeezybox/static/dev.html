@@ -42,6 +42,50 @@
       </div>
     </section>
 
+    <!-- Physical display simulation: changes what the television shows, from a phone. -->
+    <section class="panel sim-panel" id="sim">
+      <h2>Display simulation <span id="sim-state" class="sim-state"></span></h2>
+      <div class="row seg" id="sim-profiles">
+        <button data-profile="small" class="small">8.8"<small>1920×480</small></button>
+        <button data-profile="medium" class="small">11.9"<small>1480×320</small></button>
+        <button data-profile="large" class="small">12.6"<small>1920×515</small></button>
+        <button data-profile="off" class="small">Full screen<small>normal</small></button>
+      </div>
+      <div class="row seg" id="sim-layouts">
+        <button data-layout="current" class="small">Display setting</button>
+        <button data-layout="artwork" class="small">Artwork</button>
+        <button data-layout="classic" class="small">Classic</button>
+        <button data-layout="hybrid" class="small">Hybrid</button>
+        <button data-layout="large" class="small">Large text</button>
+        <button data-layout="standby" class="small">Standby</button>
+      </div>
+      <div class="row seg">
+        <button data-toggle="enclosure" class="small">Enclosure</button>
+        <button data-toggle="calibrate" class="small">Calibrate</button>
+        <button data-toggle="diagnostics" class="small">Diagnostics</button>
+        <button data-toggle="large_alternate" class="small">Alternate large text</button>
+      </div>
+      <div class="sim-fields">
+        <label>Hybrid artwork (seconds) <input id="sim-hybrid" type="number" min="2" max="120" step="1"></label>
+        <label>Television diagonal (inches) <input id="sim-diagonal" type="number" min="10" max="120" step="0.1"></label>
+      </div>
+      <h3>Calibration <span id="sim-cal-value" class="hint"></span></h3>
+      <div class="row">
+        <button data-cal="0.99" class="small">−1%</button>
+        <button data-cal="0.998" class="small">−0.2%</button>
+        <button data-cal="1.002" class="small">+0.2%</button>
+        <button data-cal="1.01" class="small">+1%</button>
+        <button data-cal="reset" class="small">Reset</button>
+      </div>
+      <div class="sim-fields">
+        <label>The 100 mm line measures (mm) <input id="sim-measured" type="number" min="50" max="200" step="0.5" placeholder="100"></label>
+        <button id="sim-measured-apply" class="small">Apply</button>
+      </div>
+      <p id="sim-screen" class="hint"></p>
+      <p class="hint">On the television's keyboard: Shift + 1, 2, 3 or 4 for the display, Shift + A, C, H, L or S
+        for the layout, Shift + E, K or I for the enclosure, calibration and diagnostics, ? for help.</p>
+    </section>
+
     <section class="panel remote-panel">
       <h2>Remote</h2>
       <div class="remote">

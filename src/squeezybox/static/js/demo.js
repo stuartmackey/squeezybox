@@ -4,6 +4,7 @@
 //   /static/display.html?demo=artwork|classic|minimal|clock|menu
 //   &fps=20        measure frame timing for 20 seconds and report it
 //   &long=0        use a short title instead of a long scrolling one
+//   &overlay=volume  show the volume display
 
 export class DemoConnection {
   constructor(onState, onStatus, params) {
@@ -36,7 +37,10 @@ export class DemoConnection {
           index, id: String(index), title, subtitle: "Artist", kind: "album", art_url: "/static/demo-art.svg", browsable: true, playable: true,
         })),
       } : null,
-      overlay: null,
+      // &overlay=volume shows the volume display (for screenshots).
+      overlay: params.get("overlay") === "volume"
+        ? { kind: "volume", volume: 24, maximum: 60, muted: false, at_limit: false, until: (now + 3600) * 1000 }
+        : null,
       connection: { ok: true, message: "Demo", backend: "demo" },
       presets: {}, volume_maximum: 60, resolution: params.get("res") || "1920x515",
       resolutions: {}, server_time: now,

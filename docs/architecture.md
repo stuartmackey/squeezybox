@@ -85,6 +85,14 @@ the same size and the extra height goes on bigger artwork (120 units square), el
 and an "Up next" list of the next three queue items on Now Playing (artwork mode only;
 hidden with shuffle, as queue order is then not play order).
 
+**Display simulation.** A temporary evaluation aid (`docs/display-simulation.md`). Its
+settings are runtime state changed by the `set_simulation` action, so the television, a
+keyboard and a phone share them. The display page lays the stage out at the candidate
+panel's native resolution and scales it to millimetres on the television; everything
+else (enclosure, calibration, diagnostics, labels) is a separate layer in `simulate.js`.
+With simulation off the display is unchanged. Display pages report their viewport,
+screen and pixel ratio over the WebSocket, shown in `/api/diagnostics`.
+
 **Fonts.** Nunito (SIL Open Font License), bundled. The dot-matrix font is part of the
 code, so no licence questions arise.
 

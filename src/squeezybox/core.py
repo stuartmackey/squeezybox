@@ -11,15 +11,18 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from . import simulation
 from .config import DISPLAY_MODES, RESOLUTIONS, THEMES, Config
 from .inputs.actions import WAKE_ONLY, Action
 from .navigation import Navigator
@@ -35,6 +38,23 @@ REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
 BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
+# What radio stations send as the song round adverts: "AD 6", "Ad1", "Advert", "Ad break",
+# "STOP ADBREAK 1".
+ADVERT = re.compile(
+    r"^\s*((start|stop|end)\s+)?(ads?|adverts?|advertising|advertisements?|commercials?)"
+    r"(\s*[-_]?\s*break)?(\s*[-_#]?\s*\d+)?\s*$",
+    re.IGNORECASE,
+)
+# What Sonos reports as the song while a stream starts: its own status codes
+# ("ZPSTR_CONNECTING", "ZPSTR_BUFFERING") or the same in words.
+STREAM_STATUS = re.compile(
+    r"^\s*(zpstr_\w+|(connecting|buffering|loading|retrying|reconnecting)"
+    r"( to [^.]*)?[.\u2026]*)\s*$",
+    re.IGNORECASE,
+)
+# Placeholder text with no letters or numbers in it, such as "_" (Virgin Radio), "...."
+# or " - ". The underscore needs naming: regular expressions count it as a letter.
+NO_WORDS = re.compile(r"^[\W_]*$")
 UP_NEXT_COUNT = 3  # queue items shown after the current track on tall layouts
 
 
@@ -125,7 +145,11 @@ class Controller:
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
         self._tasks: list[asyncio.Task[None]] = []
         self.keys_seen: deque[dict[str, Any]] = deque(maxlen=12)
+        # What each open display page reports about its screen, for diagnostics.
+        self.displays: dict[str, dict[str, Any]] = {}
         self.inputs: list[Any] = []  # hardware inputs such as EvdevInput
+        # Bauer radio song lookup (sonos/nowplaying.py), set for real speakers.
+        self.radio_lookup: Any = None
 
     # Lifecycle -------------------------------------------------------------------------
 
@@ -167,6 +191,10 @@ class Controller:
 
     def changed(self) -> None:
         self._changed.set()
+
+    def request_refresh(self) -> None:
+        """Read playback again soon, for example when a lookup has new details."""
+        self._refresh_needed.set()
 
     def _publish(self) -> None:
         snapshot = self.snapshot()
@@ -266,10 +294,40 @@ class Controller:
                 log.info("Playback started elsewhere; waking from standby")
                 self.standby = False
                 self.view = "now_playing"
+        playback = self._radio_song_shown(playback)
         self.playback = playback
         up_next_changed = await self._refresh_up_next(playback)
         if up_next_changed or self._playback_differs(previous, playback):
             self.changed()
+
+    def _radio_song_shown(self, playback: Playback) -> Playback:
+        """Radio song details worth showing.
+
+        For Bauer stations (Absolute Radio, KISS, Magic and others), the song comes from
+        Bauer's own service, shown only while it is playing; the stream's own text is
+        late, stale or an advert marker. For other stations, the stream's text is
+        dropped (so only the station shows) when it is a Sonos status code while a
+        stream connects ("ZPSTR_BUFFERING"), an advert marker ("AD 6") or a placeholder
+        with no letters or numbers ("_", as Virgin Radio sends).
+        """
+        track = playback.track
+        if playback.source != "radio":
+            return playback
+        if self.radio_lookup and track.stream:
+            bauer, song = self.radio_lookup.song(track.stream)
+            if bauer:
+                if song is None:
+                    return replace(playback, track=replace(track, title="", artist="", album=""))
+                shown = replace(track, title=song.title, artist=song.artist, album="")
+                return replace(playback, track=replace(shown, art_url=song.image or track.art_url))
+        if not track.title:
+            return playback
+        noise = (ADVERT, STREAM_STATUS)
+        if NO_WORDS.match(track.title) or any(
+            p.match(track.title) or p.match(track.artist) for p in noise
+        ):
+            return replace(playback, track=replace(track, title="", artist="", album=""))
+        return playback
 
     async def _refresh_up_next(self, playback: Playback) -> bool:
         """Read the queue items after the current track, once per track change.
@@ -680,6 +738,14 @@ class Controller:
             await self.navigator.reload()
         return "On" if on else "Off"
 
+    async def _do_set_simulation(self, args: dict[str, Any]) -> str:
+        settings = simulation.apply(self.simulation_settings(), args)
+        self.store.update(simulation=settings)
+        return "On" if settings["enabled"] else "Off"
+
+    def simulation_settings(self) -> dict[str, Any]:
+        return simulation.current(self.store.state.simulation)
+
     async def _do_set_brightness(self, args: dict[str, Any]) -> str:
         value = float(args["value"])
         if not 0.05 <= value <= 1.0:
@@ -791,6 +857,9 @@ class Controller:
         item = self._selected()
         if item is None:
             return ""
+        if item.kind == "preset":
+            # Add on a preset slot saves what is playing there: no long press needed.
+            return await self._do_preset_save({"slot": item.ref["slot"]})
         if self.navigator.current.container_id == "menu:queue":
             self.message("Already in the queue")
             return ""
@@ -867,6 +936,11 @@ class Controller:
     async def _do_preset_recall(self, args: dict[str, Any]) -> str:
         return await self._recall(self._slot(args))
 
+    async def _do_preset_holding(self, args: dict[str, Any]) -> str:
+        slot = self._slot(args)
+        self.message(f"Keep holding to save preset {slot % 10}")
+        return ""
+
     async def _do_preset_save(self, args: dict[str, Any]) -> str:
         slot = self._slot(args)
         item = self._selected()
@@ -887,6 +961,21 @@ class Controller:
             await self.navigator.reload()
         self.message(f"Preset {slot % 10} saved: {item.title}")
         return item.title
+
+    # Display reports -------------------------------------------------------------------
+
+    DISPLAY_FIELDS = ("page", "viewport", "screen", "device_pixel_ratio", "simulation")
+
+    def record_display(self, client: str, info: dict[str, Any]) -> None:
+        """Remember what an open display page measured about its screen (viewport,
+        screen size, device pixel ratio and any simulated panel), for diagnostics."""
+        entry = {k: info[k] for k in self.DISPLAY_FIELDS if k in info}
+        if len(repr(entry)) > 2000:
+            return
+        self.displays[client] = {**entry, "at": time.time()}
+
+    def forget_display(self, client: str) -> None:
+        self.displays.pop(client, None)
 
     # Remote learning -------------------------------------------------------------------
 
@@ -950,6 +1039,7 @@ class Controller:
             "volume_maximum": self.config.volume.maximum,
             "resolution": display.resolution,
             "tv_mode": self.tv_mode(),
+            "simulation": simulation.snapshot(self.simulation_settings()),
             "resolutions": {k: list(v) for k, v in RESOLUTIONS.items()},
             "server_time": time.time(),
         }
@@ -964,4 +1054,5 @@ class Controller:
             "timezone": self.timezone,
             "poll_interval": self.config.sonos.poll_interval,
             "inputs": [getattr(source, "status", "") for source in self.inputs],
+            "displays": list(self.displays.values()),
         }

@@ -9,6 +9,7 @@ export class Connection {
     this.nextId = 1;
     this.retry = 500;
     this.build = null;
+    this.displayInfo = null;
     this.connect();
   }
 
@@ -19,6 +20,7 @@ export class Connection {
     ws.onopen = () => {
       this.retry = 500;
       this.onStatus(true);
+      if (this.displayInfo) this.reportDisplay(this.displayInfo);
     };
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
@@ -48,6 +50,15 @@ export class Connection {
     }
   }
 
+  // What a display page measured about its screen, shown in the server's diagnostics.
+  // Sent again after reconnecting.
+  reportDisplay(info) {
+    this.displayInfo = info;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "display_info", info }));
+    }
+  }
+
   send(action, args = {}) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ action, args, id: this.nextId++ }));
@@ -68,6 +79,7 @@ export async function attachKeyboard(target, send, report = () => {}) {
   const { keys, repeatable, preset_hold_seconds: holdSeconds } = await response.json();
   const repeatOk = new Set(repeatable);
   const holds = new Map();
+  const hints = new Map();
 
   const slotFor = (key) => (key.length === 1 && key >= "0" && key <= "9" ? (key === "0" ? 10 : Number(key)) : null);
 
@@ -81,11 +93,14 @@ export async function attachKeyboard(target, send, report = () => {}) {
     if (slot !== null) {
       event.preventDefault();
       if (event.repeat || holds.has(slot)) return;
+      // Shortly into a hold, the display says that holding on will save a preset.
+      const hint = setTimeout(() => send("preset_holding", { slot }), 600);
       const timer = setTimeout(() => {
         holds.set(slot, null);
         send("preset_save", { slot });
       }, holdSeconds * 1000);
       holds.set(slot, timer);
+      hints.set(slot, hint);
       return;
     }
     const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
@@ -100,6 +115,8 @@ export async function attachKeyboard(target, send, report = () => {}) {
     if (slot === null || !holds.has(slot)) return;
     const timer = holds.get(slot);
     holds.delete(slot);
+    clearTimeout(hints.get(slot));
+    hints.delete(slot);
     if (timer !== null) {
       clearTimeout(timer);
       send("preset_recall", { slot });
@@ -108,7 +125,9 @@ export async function attachKeyboard(target, send, report = () => {}) {
 
   target.addEventListener("blur", () => {
     for (const timer of holds.values()) if (timer) clearTimeout(timer);
+    for (const hint of hints.values()) clearTimeout(hint);
     holds.clear();
+    hints.clear();
   });
 }
 

@@ -151,3 +151,21 @@ def test_static_files_are_revalidated(client):
     assert response.headers["cache-control"] == "no-cache"
     again = client.get("/static/js/display.js", headers={"If-None-Match": response.headers["etag"]})
     assert again.status_code == 304
+
+
+def test_websocket_display_report(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        info = {"page": "display", "viewport": [3840, 2160], "screen": [3840, 2160]}
+        ws.send_json({"type": "display_info", "info": info})
+        ws.send_json({"action": "home", "id": 1})
+        for _ in range(3):
+            if ws.receive_json()["type"] == "result":
+                break
+        assert client.get("/api/diagnostics").json()["displays"][0]["screen"] == [3840, 2160]
+    assert client.get("/api/diagnostics").json()["displays"] == []
+
+
+def test_simulation_files_served(client):
+    for path in ("/static/js/simulate.js", "/static/js/scroll.js", "/static/css/simulate.css"):
+        assert client.get(path).status_code == 200

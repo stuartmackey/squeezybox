@@ -124,7 +124,13 @@ class SonosConfig:
     manual_ips: list[str] = field(default_factory=list)
     poll_interval: float = 3.0
     artwork_hosts: list[str] = field(
-        default_factory=lambda: ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com"]
+        default_factory=lambda: [
+            "i.scdn.co",
+            "mosaic.scdn.co",
+            "cdn-profiles.tunein.com",
+            "assets.planetradio.co.uk",  # Bauer radio artist pictures
+            "media.bauerradio.com",
+        ]
     )
     # Look up missing album artwork online (MusicBrainz, then iTunes), real speakers only.
     # Also allows looking up album release years on MusicBrainz when the tags lack them.
@@ -132,6 +138,10 @@ class SonosConfig:
     # The music library's folder as this machine sees it (such as the Samba share's path
     # on the Pi), read for release years and disc numbers. Optional; files are only read.
     music_path: str = ""
+    # Look up what Bauer radio stations (Absolute Radio, KISS, Magic, Hits Radio and
+    # others) are playing on Bauer's service, as their streams' song details are
+    # unreliable. Sends the station code only. Real speakers only.
+    radio_lookup: bool = True
 
 
 @dataclass
@@ -157,7 +167,7 @@ class DisplayConfig:
 
 @dataclass
 class VolumeConfig:
-    step: int = 2
+    step: int = 1
     maximum: int = 60  # 0 disables the limit
 
 

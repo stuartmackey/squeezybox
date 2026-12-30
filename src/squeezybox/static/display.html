@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Squeezybox</title>
   <link rel="stylesheet" href="/static/css/display.css">
+  <link rel="stylesheet" href="/static/css/simulate.css">
 </head>
 <body>
   <div id="stage" class="stage">
@@ -67,6 +68,15 @@
       <div id="cmenu-rows" class="cmenu-rows"></div>
     </section>
 
+    <!-- Large text (display simulation layout): the title and artist as large as the
+         panel allows, or one line alternating between them. No artwork. -->
+    <section id="large" class="screen large">
+      <div id="large-title" class="scroller large-title"></div>
+      <div id="large-artist" class="scroller large-artist"></div>
+      <div id="large-single" class="scroller large-single"></div>
+      <div id="large-progress" class="large-progress"><div id="large-bar-fill"></div></div>
+    </section>
+
     <!-- Mode D: standby clock -->
     <section id="clock" class="screen clock">
       <canvas id="clock-time"></canvas>
@@ -75,11 +85,14 @@
 
     <!-- Mode E: volume overlay, and short messages -->
     <section id="overlay" class="overlay">
+      <!-- Two lines: "Volume" and the level, then the bar across the full width -->
       <div id="ov-volume" class="ov-volume">
-        <div class="ov-label">Volume</div>
-        <div id="ov-number" class="ov-number"></div>
+        <div class="ov-heading">
+          <div class="ov-label">Volume</div>
+          <div id="ov-number" class="ov-number"></div>
+          <div id="ov-note" class="ov-note"></div>
+        </div>
         <div id="ov-segments" class="ov-segments"></div>
-        <div id="ov-note" class="ov-note"></div>
       </div>
       <div id="ov-message" class="ov-message"></div>
       <!-- Classic mode: volume and messages in dot-matrix -->

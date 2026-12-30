@@ -64,7 +64,11 @@ async def test_number_keys_tap_and_hold(clock):
     remote.poll_holds()
     remote.handle_key(512, 0)
     await settle()
-    assert rec.actions == [("preset_recall", {"slot": 2}), ("preset_save", {"slot": 10})]
+    assert rec.actions == [
+        ("preset_recall", {"slot": 2}),
+        ("preset_holding", {"slot": 10}),
+        ("preset_save", {"slot": 10}),
+    ]
 
 
 async def test_custom_keymap_overrides(clock):

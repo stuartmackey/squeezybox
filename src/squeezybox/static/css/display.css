@@ -263,7 +263,7 @@ body {
   clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
 }
 
-.classic.no-progress .classic-progress { visibility: hidden; }
+.classic.no-progress .classic-progress { display: none; }
 
 /* On a television, the same rows and spacing as a Classic menu (see .cmenu). */
 .classic-list { display: none; }
@@ -439,32 +439,35 @@ body {
 
 .ov-volume {
   display: none;
-  align-items: center;
+  flex-direction: column;
   gap: calc(var(--u) * 7);
-  width: 82%;
+  width: 86%;
 }
 
 .overlay.volume .ov-volume { display: flex; }
 
+.ov-heading {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 7);
+}
+
 .ov-label {
-  font-size: calc(var(--u) * 7);
+  font-size: calc(var(--u) * 24);
+  line-height: 1;
   font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
+  color: var(--secondary);
 }
 
 .ov-number {
   font-size: calc(var(--u) * 30);
-  font-weight: 600;
+  line-height: 1;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  min-width: calc(var(--u) * 36);
-  text-align: right;
   text-shadow: var(--glow);
 }
 
 .ov-segments {
-  flex: 1;
   display: flex;
   gap: calc(var(--u) * 1.2);
   height: calc(var(--u) * 14);
@@ -484,10 +487,10 @@ body {
 .ov-segments i.limit { background: transparent; outline: calc(var(--u) * 0.3) solid var(--track); }
 
 .ov-note {
-  font-size: calc(var(--u) * 6);
+  margin-left: auto;
+  font-size: calc(var(--u) * 12);
   font-weight: 600;
   color: var(--muted);
-  min-width: calc(var(--u) * 20);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -634,3 +637,75 @@ body {
 .overlay.classic .ov-message { display: none; }
 .ov-dots canvas { display: block; }
 .ov-dots-top { display: flex; justify-content: space-between; align-items: center; }
+
+/* ---------- Large text (display simulation layout) ----------
+   Type stays one size: long lines scroll (scroll.js) rather than shrink. */
+
+.large {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 calc(var(--u) * 8) calc(var(--u) * 6);
+}
+
+.scroller { overflow: hidden; white-space: nowrap; }
+.scroller > span { display: inline-block; will-change: transform; }
+/* A line that continues past the edge fades out there, so a cut word is not misread. */
+.scroller.overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 16), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 16), transparent);
+}
+
+.large-title {
+  font-size: calc(var(--u) * 38);
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--primary);
+  text-shadow: var(--glow);
+}
+
+.large-artist {
+  margin-top: calc(var(--u) * 1.5);
+  font-size: calc(var(--u) * 27);
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.large-single {
+  display: none;
+  font-size: calc(var(--u) * 56);
+  line-height: 1.15;
+  font-weight: 700;
+  color: var(--primary);
+  text-shadow: var(--glow);
+  transition: opacity 500ms ease;
+}
+
+.large.alternate .large-title, .large.alternate .large-artist { display: none; }
+.large.alternate .large-single { display: block; }
+.large-single.fade { opacity: 0; }
+.large-single.artist { color: var(--secondary); text-shadow: none; }
+.large.paused .large-title { color: var(--secondary); text-shadow: none; }
+
+.large-progress {
+  position: absolute;
+  left: calc(var(--u) * 8);
+  right: calc(var(--u) * 8);
+  bottom: calc(var(--u) * 6);
+  height: calc(var(--u) * 1);
+  background: var(--track);
+}
+
+.large-progress div {
+  height: 100%;
+  background: var(--active);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+.large-progress.hidden { visibility: hidden; }
+
+/* Hybrid layout: the change from artwork to Classic is a slow cross-fade. */
+.stage.slow-fade .screen { transition-duration: 1400ms, 0s; transition-delay: 0s, 1400ms; }
+.stage.slow-fade .screen.active { transition-duration: 1400ms; transition-delay: 0s; }

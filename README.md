@@ -50,6 +50,9 @@ Other options: `--port`, `--config`, `--mock`, `--debug`.
 | `D` | Change display mode | `C` | Standby clock |
 | `I` | Now Playing | `1` to `9`, `0` | Tap: play preset. Hold 2s: save preset |
 
+Display simulation (candidate panels at physical size on a television): Shift + 1 to 4,
+Shift + A, C, H, L, S, E, K, I, and `?`. See `docs/display-simulation.md`.
+
 ## Testing
 
 ```sh

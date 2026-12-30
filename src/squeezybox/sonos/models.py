@@ -40,6 +40,8 @@ class Track:
     art_url: str = ""
     duration: float = 0.0
     station: str = ""
+    # A Bauer radio stream's host and path, without its query (see sonos/nowplaying.py).
+    stream: str = ""
 
 
 @dataclass

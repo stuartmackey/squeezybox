@@ -29,6 +29,8 @@ EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit Linux
 EV_KEY = 1
 EVIOCGRAB = 0x40044590
 RETRY_SECONDS = 5.0
+# A number key held this long shows that holding on will save a preset.
+PRESET_HINT_SECONDS = 0.6
 HOME_HOLD_SECONDS = 1.0  # holding Back (Left) goes to the home menu, as on the original
 # Holding OK adds the selection to the queue, so a remote needs no Add button; a tap
 # plays it. The tap acts on release, as only then is it known not to be a hold.
@@ -133,6 +135,7 @@ class EvdevInput:
         self._task: asyncio.Task[None] | None = None
         self._held: dict[int, float] = {}  # preset slot -> press time
         self._fired: set[int] = set()
+        self._hinted: set[int] = set()
         self._back_since: float | None = None
         self._ok_since: float | None = None
         self._ok_fired = False
@@ -215,6 +218,7 @@ class EvdevInput:
                 self.record(name, code, "preset")
                 self._held[slot] = self.clock()
                 self._fired.discard(slot)
+                self._hinted.discard(slot)
             elif value == 0 and slot in self._held:
                 del self._held[slot]
                 if slot not in self._fired:
@@ -254,6 +258,9 @@ class EvdevInput:
             self._ok_fired = True
             self._fire(Action.ADD)
         for slot, pressed in list(self._held.items()):
+            if slot not in self._hinted and now - pressed >= PRESET_HINT_SECONDS:
+                self._hinted.add(slot)
+                self._fire(Action.PRESET_HOLDING, {"slot": slot})
             if slot not in self._fired and now - pressed >= self.hold_seconds:
                 self._fired.add(slot)
                 self._fire(Action.PRESET_SAVE, {"slot": slot})

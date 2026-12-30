@@ -25,6 +25,7 @@ class RuntimeState:
     clock_show_date: bool | None = None
     theme: str = ""
     tv_mode: bool | None = None
+    simulation: dict[str, Any] = field(default_factory=dict)  # see simulation.py
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
     known_speakers: list[str] = field(default_factory=list)
 
@@ -50,6 +51,8 @@ class Store:
             for k, v in self.state.presets.items()
             if k.isdigit() and 1 <= int(k) <= PRESET_SLOTS and isinstance(v, dict)
         }
+        if not isinstance(self.state.simulation, dict):
+            self.state.simulation = {}
 
     def save(self) -> None:
         tmp = self.path.with_suffix(self.path.suffix + ".tmp")

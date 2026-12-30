@@ -27,7 +27,9 @@ SPACE = 0x00000000
 TIMEOUT = 0x03000000
 VALUE_MASK = 0x00FFFFFF
 
-RELEASE_AFTER = 0.2  # no frame for this long means the button was let go
+# No frame for this long means the button was let go. Repeats come every 0.11 seconds
+# while a button is held; an old remote can miss two or three, which must not end a hold.
+RELEASE_AFTER = 0.4
 REPEAT_DELAY = 0.45  # held this long before repeats count, so a tap never doubles
 
 # Slim Devices remote (Squeezebox Server IR/Slim_Devices_Remote.ir).

@@ -26,7 +26,18 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
 * Radio: radio favourites, then TuneIn browsed through the speaker's own TuneIn service
   (no sign-in; folders are `tunein:<id>`, stations play by `x-sonosapi-stream:` address).
   Sonos Radio needs the Sonos app's account link, so its favourites are not playable.
+  Bauer stations (Absolute, KISS, Magic, Hits Radio...) get their song from Bauer's own
+  service (`sonos/nowplaying.py`, `sonos.radio_lookup`), shown only between its logged
+  start and end: their streams' text is "Title - Artist", often stale, or advert markers.
+  Other stations: advert markers ("AD 6", `ADVERT` in `core.py`) and Sonos status codes
+  while connecting ("ZPSTR_BUFFERING", `STREAM_STATUS`) are hidden. Bauer's logging can
+  stop for hours (30 December 2026: no Absolute songs after 15:59); only the station shows.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
+* Display simulation (temporary, December 2026): the television shows candidate panels
+  (8.8", 11.9", 12.6") at physical size, optionally in an enclosure mock-up, with extra
+  Hybrid and Large text layouts. Settings in `simulation.py` and `state.json`; drawing in
+  `static/js/simulate.js`. Off by default; Shift + 1 to 4 or the `/dev` panel. See
+  `docs/display-simulation.md`. The Pi's `config.toml` has `[server] lan = true` for it.
 
 ## Commands
 
@@ -71,7 +82,10 @@ uv run ruff check src tests && uv run ruff format src tests
   remote, OK acts on release: a tap plays, holding it for a second adds. Play on
   Now Playing resumes. Holding Back (Left) for a second goes home. Lists wrap round.
 * Presets: keys 1 to 9 and 0 (preset 10). Tap plays; hold 2 seconds saves the highlighted
-  item, or the current item from Now Playing.
+  item, or the current item from Now Playing ("Keep holding to save preset N" shows after
+  0.6 seconds). Without a long press: Add on a slot in Home > Presets saves what is playing.
+* Infrared: a button counts as released after 0.4 seconds without a frame, as the old
+  Squeezebox remote misses repeat frames during a hold.
 * Volume controls change group volume and never exceed `volume.maximum`.
 * The display mode applies to every screen. Classic draws menus, the volume overlay and
   messages in dot-matrix (on a TV, menus become a dot-matrix list); Minimal menus have no

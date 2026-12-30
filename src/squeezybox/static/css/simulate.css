@@ -1,0 +1,130 @@
+/* Physical display simulation (simulate.js). Nothing here applies unless simulation is
+   on: the layer is hidden otherwise. Sizes are in --mm (television pixels per
+   millimetre). Text uses the colour scheme's variables; the enclosure's timber,
+   aluminium and glass are the physical product's materials, not display colours. */
+
+.sim-layer > * { position: absolute; display: none; pointer-events: none; }
+.sim-layer.active > .sim-enclosure,
+.sim-layer.active > .sim-sheen,
+.sim-layer.active > .sim-knob { display: block; }
+
+body.sim .stage { z-index: 1; }
+
+/* A thin body of solid sweet chestnut with a finishing oil: warm golden brown, straight
+   pronounced grain, a soft sheen, and small rounded edges that catch the light. */
+.sim-enclosure {
+  z-index: 0;
+  border-radius: calc(var(--mm) * 2.5);
+  background:
+    linear-gradient(180deg, rgba(255, 226, 180, 0.13) 0%, rgba(255, 226, 180, 0) 38%, rgba(0, 0, 0, 0) 62%, rgba(20, 8, 0, 0.22) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='500' preserveAspectRatio='none'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0018 0.085' numOctaves='4' seed='23'/%3E%3CfeColorMatrix values='0 0 0 0 0.27 0 0 0 0 0.14 0 0 0 0 0.05 1.7 0 0 0 -0.62'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012 0.5' numOctaves='2' seed='5'/%3E%3CfeColorMatrix values='0 0 0 0 0.22 0 0 0 0 0.11 0 0 0 0 0.03 1.4 0 0 0 -0.6'/%3E%3C/filter%3E%3Crect width='1600' height='500' filter='url(%23a)'/%3E%3Crect width='1600' height='500' filter='url(%23b)'/%3E%3C/svg%3E") 0 0 / 100% 100%,
+    linear-gradient(97deg, #b27a45 0%, #a56e3b 30%, #bb8550 55%, #a26b3a 80%, #ad7642 100%);
+  box-shadow:
+    inset 0 calc(var(--mm) * 0.5) calc(var(--mm) * 0.6) rgba(255, 228, 188, 0.3),
+    inset 0 calc(var(--mm) * -0.6) calc(var(--mm) * 0.9) rgba(25, 10, 0, 0.5),
+    inset calc(var(--mm) * 0.5) 0 calc(var(--mm) * 0.7) rgba(255, 228, 188, 0.1),
+    inset calc(var(--mm) * -0.5) 0 calc(var(--mm) * 0.7) rgba(25, 10, 0, 0.35),
+    0 calc(var(--mm) * 1) calc(var(--mm) * 2.5) rgba(0, 0, 0, 0.6);
+}
+
+.sim-enclosure > * { position: absolute; }
+
+/* Tinted black acrylic across the front, over the panel and round the knob, set flush
+   into the timber with a hairline gap. Its tint hides the panel's grey black. */
+.sim-glass {
+  border-radius: calc(var(--mm) * 0.8);
+  background: #000; /* the same black as the screen, so the panel edge does not show */
+  box-shadow:
+    0 0 0 calc(var(--mm) * 0.35) rgba(28, 14, 4, 0.95),
+    inset 0 calc(var(--mm) * 0.25) calc(var(--mm) * 0.3) rgba(255, 255, 255, 0.06);
+}
+
+/* A faint reflection on the acrylic, over the display. */
+.sim-sheen {
+  z-index: 2;
+  border-radius: calc(var(--mm) * 0.8);
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.015) 35%, rgba(255, 255, 255, 0) 55%);
+}
+
+/* Brushed (spun) aluminium knob, standing proud of the front. */
+.sim-knob {
+  z-index: 3;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0) 0 64%, rgba(0, 0, 0, 0.18) 72%, rgba(255, 255, 255, 0.25) 86%, rgba(0, 0, 0, 0.3) 100%),
+    repeating-radial-gradient(circle, rgba(0, 0, 0, 0.04) 0 0.7px, rgba(255, 255, 255, 0.05) 0.7px 1.6px),
+    conic-gradient(from 205deg, #8e9396, #d6d9db 9%, #a2a6a9 21%, #f3f4f5 32%, #9b9fa2 46%, #c7cacc 57%, #eff0f1 69%, #9da1a4 82%, #8e9396);
+  box-shadow:
+    0 0 0 calc(var(--mm) * 0.7) #5f6366,
+    0 calc(var(--mm) * 1.2) calc(var(--mm) * 2.4) rgba(0, 0, 0, 0.8),
+    0 0 calc(var(--mm) * 0.8) rgba(255, 255, 255, 0.06);
+}
+
+/* Position mark: a small engraved dot. */
+.sim-knob::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 11%;
+  width: calc(var(--mm) * 1.8);
+  height: calc(var(--mm) * 1.8);
+  margin-left: calc(var(--mm) * -0.9);
+  border-radius: 50%;
+  background: #5c6164;
+  box-shadow: inset 0 calc(var(--mm) * 0.3) calc(var(--mm) * 0.4) rgba(0, 0, 0, 0.6), 0 calc(var(--mm) * 0.2) 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Infrared receiver behind the acrylic: only just visible, as a darker red dot. */
+.sim-ir {
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, rgba(90, 20, 20, 0.55) 0, rgba(40, 6, 6, 0.5) 50%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* ---------- Text outside the display ---------- */
+
+.sim-label, .sim-cal, .sim-diag, .sim-help {
+  z-index: 3;
+  font-size: var(--sim-font);
+  font-weight: 600;
+  color: var(--secondary);
+}
+
+.sim-label {
+  text-align: center;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 400ms ease;
+}
+.sim-layer > .sim-label { display: block; }
+.sim-label.active { opacity: 1; transition: opacity 120ms ease; }
+
+.sim-cal { left: 0; right: 0; text-align: center; }
+.sim-layer.active > .sim-cal.active { display: block; }
+.sim-cal-title { color: var(--primary); margin-bottom: 0.6em; }
+.sim-cal-rule {
+  position: relative;
+  margin: 0 auto;
+  height: 1.2em;
+  border-bottom: 2px solid var(--primary);
+}
+.sim-cal-rule i {
+  position: absolute;
+  bottom: -2px;
+  width: 2px;
+  height: 0.5em;
+  margin-left: -1px;
+  background: var(--primary);
+}
+.sim-cal-rule i.major { height: 1.2em; }
+.sim-cal-note { margin: 0.8em auto 0; max-width: 60em; font-size: 0.7em; color: var(--muted); line-height: 1.4; }
+
+.sim-diag { left: 1.2em; top: 1em; font-size: calc(var(--sim-font) * 0.72); }
+.sim-layer.active > .sim-diag.active { display: block; }
+.sim-diag dl, .sim-help dl { display: grid; grid-template-columns: auto auto; gap: 0.15em 1.2em; }
+.sim-diag dt, .sim-help dt { color: var(--muted); }
+.sim-diag dd { font-variant-numeric: tabular-nums; }
+
+.sim-help { right: 1.2em; top: 1em; font-size: calc(var(--sim-font) * 0.78); }
+.sim-layer > .sim-help.active { display: block; }
+.sim-help-title { color: var(--primary); margin-bottom: 0.5em; }

@@ -3,6 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
+from squeezybox import simulation
 from squeezybox.core import UP_NEXT_COUNT, Controller, in_night_window
 from squeezybox.store import Store
 
@@ -83,12 +86,12 @@ async def test_volume_overlay_and_limit(controller, config):
     config.volume.maximum = 30
     await press(controller, "volume_up")
     assert controller.overlay["kind"] == "volume"
-    for _ in range(10):
+    for _ in range(30):
         await press(controller, "volume_up")
     assert controller.playback.volume == 30
     assert controller.overlay["at_limit"]
     await press(controller, "volume_down")
-    assert controller.playback.volume == 28
+    assert controller.playback.volume == 29  # one step at a time
 
 
 async def test_mute_toggles(controller):
@@ -403,3 +406,153 @@ async def test_add_does_nothing_on_now_playing(controller):
     assert (await controller.dispatch("add"))["message"] == ""
     after = controller.playback.queue_length if controller.playback else None
     assert before == after
+
+
+async def test_simulation_off_by_default(controller):
+    sim = controller.snapshot()["simulation"]
+    assert sim["enabled"] is False
+    assert sim["profiles"]["small"]["resolution"] == [1920, 480]
+    assert sim["layouts"]["large"] == "Large text"
+
+
+async def test_simulation_settings_validate_and_persist(controller, config):
+    result = await controller.dispatch(
+        "set_simulation", {"enabled": True, "profile": "medium", "layout": "hybrid"}
+    )
+    assert result["ok"]
+    stored = Store(config.state_path).state.simulation
+    assert (stored["enabled"], stored["profile"], stored["layout"]) == (True, "medium", "hybrid")
+    for bad in ({"profile": "huge"}, {"layout": "fancy"}, {"enclosure": "yes"}, {"colour": 1}):
+        assert not (await controller.dispatch("set_simulation", bad))["ok"]
+    # A rejected change leaves everything as it was.
+    assert controller.simulation_settings()["profile"] == "medium"
+
+
+async def test_simulation_calibration(controller):
+    await controller.dispatch("set_simulation", {"calibration_scale": 100 / 97})
+    assert controller.simulation_settings()["calibration"] == pytest.approx(1.0309, abs=1e-4)
+    await controller.dispatch("set_simulation", {"calibration_scale": 1.01})
+    assert controller.simulation_settings()["calibration"] == pytest.approx(1.0412, abs=1e-4)
+    await controller.dispatch("set_simulation", {"calibration": 5})
+    assert controller.simulation_settings()["calibration"] == 2.0  # kept within range
+
+
+async def test_simulation_does_not_touch_playback(controller, backend):
+    before = controller.playback.to_dict()
+    await controller.dispatch("set_simulation", {"enabled": True, "layout": "standby"})
+    after = controller.playback.to_dict()
+    assert before["state"] == after["state"]
+    assert before["volume"] == after["volume"]
+    assert controller.standby is False
+
+
+def test_stored_simulation_ignores_invalid_values():
+    settings = simulation.current({"profile": "huge", "layout": "classic", "enclosure": 1})
+    assert settings["profile"] == "large"
+    assert settings["layout"] == "classic"
+    assert settings["enclosure"] is False
+
+
+async def test_display_reports_in_diagnostics(controller):
+    controller.record_display("a", {"viewport": [3840, 2160], "device_pixel_ratio": 1, "x": 1})
+    displays = controller.diagnostics()["displays"]
+    assert displays[0]["viewport"] == [3840, 2160]
+    assert "x" not in displays[0]
+    controller.forget_display("a")
+    assert controller.diagnostics()["displays"] == []
+
+
+def _radio(title: str, artist: str):
+    from squeezybox.sonos.models import Playback, Track
+
+    track = Track(title=title, artist=artist, station="Absolute Radio 90s")
+    return Playback(room_id="r", state="playing", source="radio", track=track)
+
+
+async def test_bauer_station_shows_the_looked_up_song(controller):
+    from squeezybox.sonos.nowplaying import Song
+
+    class Lookup:
+        song_now: Song | None = Song("Teardrop", "Massive Attack", "https://x/2617.jpg", 0, 1)
+
+        def song(self, stream):
+            return (stream == "stream-ar.hellorayo.co.uk/absolute90shigh.aac", self.song_now)
+
+    controller.radio_lookup = Lookup()
+    playing = _radio("STOP ADBREAK 1", "")
+    playing.track.stream = "stream-ar.hellorayo.co.uk/absolute90shigh.aac"
+    shown = controller._radio_song_shown(playing).track
+    assert (shown.title, shown.artist, shown.art_url) == (
+        "Teardrop",
+        "Massive Attack",
+        "https://x/2617.jpg",
+    )
+    Lookup.song_now = None  # nothing current: only the station
+    shown = controller._radio_song_shown(playing).track
+    assert (shown.title, shown.artist, shown.station) == ("", "", "Absolute Radio 90s")
+    other = _radio("Wonderwall", "Oasis")  # not a Bauer stream: its own text
+    assert controller._radio_song_shown(other).track.title == "Wonderwall"
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "AD 6",
+        "Ad1",
+        "ad-2",
+        "Advert",
+        "Advertisement",
+        "Ad break",
+        "COMMERCIAL",
+        "STOP ADBREAK 1",
+        "Start Ad Break 2",
+        "adbreak",
+        "End Ads",
+    ],
+)
+async def test_radio_hides_advert_markers(controller, title):
+    shown = controller._radio_song_shown(_radio(title, ""))
+    assert (shown.track.title, shown.track.station) == ("", "Absolute Radio 90s")
+
+
+@pytest.mark.parametrize(
+    "title", ["Add It Up", "Adagio for Strings", "Bad", "Ad Astra Per Aspera", "Stop", "Breakout"]
+)
+async def test_radio_keeps_songs_that_look_a_little_like_adverts(controller, title):
+    assert controller._radio_song_shown(_radio(title, "Someone")).track.title == title
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ZPSTR_CONNECTING",
+        "ZPSTR_BUFFERING",
+        "Buffering...",
+        "Connecting…",
+        "connecting",
+        "....",
+        " - ",
+        "…",
+        "_",
+    ],
+)
+async def test_radio_hides_stream_status(controller, title):
+    assert controller._radio_song_shown(_radio(title, "")).track.title == ""
+
+
+async def test_add_on_a_preset_slot_saves_what_is_playing(controller, config):
+    await press(controller, "home")
+    while controller.navigator.current.selected.title != "Presets":
+        await press(controller, "down")
+    await press(controller, "into")
+    while controller.navigator.current.selected.title != "3  Empty":
+        await press(controller, "down")
+    await press(controller, "add")
+    assert Store(config.state_path).get_preset(3)["item"]["title"] == "So What"
+    assert controller.overlay["text"].startswith("Preset 3 saved")
+    assert controller.navigator.current.selected.title == "3  So What"
+
+
+async def test_holding_a_number_says_keep_holding(controller):
+    await controller.dispatch("preset_holding", {"slot": 10})
+    assert controller.overlay["text"] == "Keep holding to save preset 0"

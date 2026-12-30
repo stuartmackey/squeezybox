@@ -35,6 +35,7 @@ class Action(StrEnum):
     NOW_PLAYING = "now_playing"
     PRESET_RECALL = "preset_recall"  # arg: slot 1-10
     PRESET_SAVE = "preset_save"  # arg: slot 1-10
+    PRESET_HOLDING = "preset_holding"  # arg: slot; a number key is being held to save
     SHUFFLE = "shuffle"
     REPEAT = "repeat"
     # Used by the development page and settings rather than remote buttons.
@@ -44,6 +45,8 @@ class Action(StrEnum):
     SET_THEME = "set_theme"  # arg: theme (a key of config.THEMES)
     SET_TV_MODE = "set_tv_mode"  # arg: on (bool)
     SEEK = "seek"  # arg: seconds
+    # Physical display simulation (simulation.py): any of its settings, as args.
+    SET_SIMULATION = "set_simulation"
 
 
 # Keys that only wake the display from standby, without acting.
