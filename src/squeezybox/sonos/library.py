@@ -95,6 +95,36 @@ def _favourite_item(ml: MusicLibrary, fav: Any, index: int) -> LibraryItem:
     )
 
 
+# An artist's "All" list (object.container.playlistContainer.sameArtist), whose ids end
+# in "/". Sonos sorts it by track title; it is shown and played in album order instead.
+ALL_TRACKS_LIMIT = 2000
+
+
+def is_all_tracks(object_id: str) -> bool:
+    return object_id.startswith("A:") and object_id.endswith("/")
+
+
+def all_tracks(ml: MusicLibrary, object_id: str) -> list[DidlObject]:
+    """Blocking: every track in an artist's "All" list, album by album in track order."""
+    tracks: list[DidlObject] = []
+    while len(tracks) < ALL_TRACKS_LIMIT:
+        page = ml.browse(SimpleNamespace(item_id=object_id), start=len(tracks), max_items=100)
+        tracks.extend(page)
+        total = getattr(page, "total_matches", len(tracks))
+        if not page or len(tracks) >= total:
+            break
+
+    def order(track: DidlObject) -> tuple[str, int, str]:
+        number = getattr(track, "original_track_number", None)
+        try:
+            number = int(number)
+        except (TypeError, ValueError):
+            number = 0
+        return ((getattr(track, "album", "") or "").casefold(), number, track.title.casefold())
+
+    return sorted(tracks, key=order)
+
+
 def browse(speaker: SoCo, container_id: str, start: int, count: int) -> Page:
     """Blocking: call from a worker thread."""
     ml = speaker.music_library
@@ -106,6 +136,15 @@ def browse(speaker: SoCo, container_id: str, start: int, count: int) -> Page:
         return Page(items[start : start + count], len(items), start)
 
     object_id = ROOT_IDS.get(container_id, container_id)
+    if is_all_tracks(object_id):
+        tracks = all_tracks(ml, object_id)
+        result = tracks[start : start + count]
+        items = [to_item(ml, obj) for obj in result]
+        items = [
+            LibraryItem(**{**item.to_dict(), "id": f"{container_id}/{start + n}"})
+            for n, item in enumerate(items)
+        ]
+        return Page(items, len(tracks), start)
     result = ml.browse(SimpleNamespace(item_id=object_id), start=start, max_items=count)
     items = [to_item(ml, obj) for obj in result]
     if container_id not in ROOT_IDS:

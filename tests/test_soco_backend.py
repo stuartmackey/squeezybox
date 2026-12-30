@@ -167,3 +167,84 @@ async def test_unknown_room():
 
 def test_artwork_hosts_are_speaker_addresses():
     assert make_backend(FakeSpeaker()).trusted_artwork_hosts() == {"192.168.5.40"}
+
+
+class FakeTrack:
+    def __init__(self, title, album, number):
+        self.title = title
+        self.album = album
+        self.original_track_number = number
+        self.item_id = f"S://pi/Music/{album}/{number}.flac"
+        self.item_class = "object.item.audioItem.musicTrack"
+        self.creator = "The Beatles"
+        self.album_art_uri = ""
+
+
+class FakeResult(list):
+    def __init__(self, items, total):
+        super().__init__(items)
+        self.total_matches = total
+
+
+class FakeLibrary:
+    """An artist's "All" list, which Sonos sorts by track title."""
+
+    def __init__(self, tracks):
+        self.tracks = sorted(tracks, key=lambda t: t.title)
+        self.browsed = []
+
+    def browse(self, ml_item, start=0, max_items=100):
+        self.browsed.append((ml_item.item_id, start))
+        return FakeResult(self.tracks[start : start + max_items], len(self.tracks))
+
+    def build_album_art_full_uri(self, uri):
+        return uri
+
+
+ALL_ID = "A:ALBUMARTIST/Beatles/"
+BEATLES = [
+    FakeTrack("Lovely Rita", "Sgt. Pepper", 10),
+    FakeTrack("A Day in the Life", "Sgt. Pepper", 13),
+    FakeTrack("Getting Better", "Sgt. Pepper", 4),
+    FakeTrack("Come Together", "Abbey Road", 1),
+    FakeTrack("Something", "Abbey Road", 2),
+]
+
+
+def test_artist_all_list_is_in_album_order():
+    from squeezybox.sonos import library
+
+    ml = FakeLibrary(BEATLES)
+    titles = [t.title for t in library.all_tracks(ml, ALL_ID)]
+    assert titles == [
+        "Come Together",
+        "Something",
+        "Getting Better",
+        "Lovely Rita",
+        "A Day in the Life",
+    ]
+    assert library.is_all_tracks(ALL_ID)
+    assert not library.is_all_tracks("A:ALBUMARTIST/Beatles/Abbey%20Road")
+
+
+def test_artist_all_list_browses_in_album_order_by_page(monkeypatch):
+    from squeezybox.sonos import library
+
+    monkeypatch.setattr(library, "to_didl_string", lambda obj: "")
+
+    speaker = type("Speaker", (), {"music_library": FakeLibrary(BEATLES)})()
+    page = library.browse(speaker, ALL_ID, 1, 2)
+    assert [i.title for i in page.items] == ["Something", "Getting Better"]
+    assert [i.id for i in page.items] == [f"{ALL_ID}/1", f"{ALL_ID}/2"]
+    assert page.total == 5
+
+
+def test_album_order_applies_only_to_all_lists():
+    from types import SimpleNamespace
+
+    from squeezybox.sonos.controller import _album_ordered
+
+    speaker = SimpleNamespace(music_library=FakeLibrary(BEATLES))
+    tracks = _album_ordered(speaker, SimpleNamespace(item_id=ALL_ID))
+    assert [t.title for t in tracks][:2] == ["Come Together", "Something"]
+    assert _album_ordered(speaker, SimpleNamespace(item_id="A:ALBUM/Abbey%20Road")) is None

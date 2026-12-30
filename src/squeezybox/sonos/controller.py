@@ -81,6 +81,14 @@ def capabilities_for(source: str) -> Capabilities:
     return Capabilities()
 
 
+def _album_ordered(speaker: SoCo, obj: Any) -> list[Any] | None:
+    """An artist's "All" list as its tracks in album order, or None for anything else."""
+    object_id = getattr(obj, "item_id", "") or ""
+    if not library.is_all_tracks(object_id):
+        return None
+    return library.all_tracks(speaker.music_library, object_id)
+
+
 class SocoBackend(SonosBackend):
     name = "real"
 
@@ -312,8 +320,12 @@ class SocoBackend(SonosBackend):
         start_at = index if context is not None else 0
 
         def replace_and_play(speaker: SoCo) -> None:
+            tracks = _album_ordered(speaker, obj)
             speaker.clear_queue()
-            speaker.add_to_queue(obj)
+            if tracks is None:
+                speaker.add_to_queue(obj)
+            else:
+                speaker.add_multiple_to_queue(tracks)
             speaker.play_from_queue(start_at)
 
         await self._call(room_id, replace_and_play)
@@ -322,7 +334,15 @@ class SocoBackend(SonosBackend):
         if item.ref.get("radio"):
             raise BackendError("Radio stations can't be added to the queue")
         obj = library.didl_object(item)
-        await self._call(room_id, lambda s: s.add_to_queue(obj))
+
+        def add(speaker: SoCo) -> None:
+            tracks = _album_ordered(speaker, obj)
+            if tracks is None:
+                speaker.add_to_queue(obj)
+            else:
+                speaker.add_multiple_to_queue(tracks)
+
+        await self._call(room_id, add)
 
     async def play_queue_index(self, room_id: str, index: int) -> None:
         await self._call(room_id, lambda s: s.play_from_queue(index))
