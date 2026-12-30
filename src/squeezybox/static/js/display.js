@@ -53,9 +53,11 @@ if (!params.has("demo")) {
 
 // ---------- Layout ----------
 
+// TV mode fills the window, whatever its size; otherwise the stage is the panel's
+// resolution (or the /dev preview's choice), scaled to fit.
 function applySize() {
   const key = resolutionOverride || state?.resolution || "1920x515";
-  const [w, h] = key.split("x").map(Number);
+  const [w, h] = state?.tv_mode ? [innerWidth, innerHeight] : key.split("x").map(Number);
   size = { w, h };
   tall = w / h < TALL_RATIO;
   unit = tall ? (w * PANEL_RATIO) / 100 : h / 100;
@@ -139,7 +141,7 @@ function applyTheme(theme) {
 
 function onState(next) {
   const firstState = state === null;
-  const resolutionChanged = state?.resolution !== next.resolution;
+  const resolutionChanged = state?.resolution !== next.resolution || state?.tv_mode !== next.tv_mode;
   acknowledgeKey(next);
   state = next;
   applyTheme(next.theme);

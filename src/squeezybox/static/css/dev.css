@@ -70,6 +70,8 @@ main {
   position: relative;
 }
 
+.preview.tv { width: min(100%, calc(62vh * 16 / 9)); margin: 0 auto; }
+
 .preview iframe {
   display: block;
   width: 100%;
@@ -88,6 +90,7 @@ main {
 }
 
 .preview-controls label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 13px; }
+.preview-controls label.check { flex-direction: row; align-items: center; gap: 6px; padding-bottom: 8px; }
 .preview-controls .grow { flex: 1; min-width: 200px; max-width: 360px; }
 
 select, input[type="range"] { font: inherit; }

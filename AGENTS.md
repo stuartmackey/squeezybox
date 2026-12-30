@@ -79,6 +79,9 @@ uv run ruff check src tests && uv run ruff format src tests
   (`vc4-hdmi-0`), read by `inputs/evdev.py`. The TV keeps its volume buttons and sends
   CEC "pause" for both Play and Pause, so that key toggles. Channel up and down are not
   forwarded (they change the TV's source), so the TV remote cannot set Sonos volume.
+* TV mode (Settings > TV mode, saved in `state.json`) makes the display fill the TV
+  whatever its resolution; it is on for the Pi on the Toshiba TV. The panel resolution in
+  `config.toml` applies when it is off.
 * Appliance install: `deployment/tv-test.sh install` adds a systemd user service for the
   server and a desktop autostart entry for the Chromium kiosk (`deployment/pi/`), both in
   the user's home only; `uninstall` removes them. Python dependencies on the Pi come

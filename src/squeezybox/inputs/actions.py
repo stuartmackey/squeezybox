@@ -42,6 +42,7 @@ class Action(StrEnum):
     SET_DISPLAY_MODE = "set_display_mode"  # arg: mode
     SET_BRIGHTNESS = "set_brightness"  # arg: value 0.05-1.0
     SET_THEME = "set_theme"  # arg: theme (a key of config.THEMES)
+    SET_TV_MODE = "set_tv_mode"  # arg: on (bool)
     SEEK = "seek"  # arg: seconds
 
 

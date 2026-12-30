@@ -25,10 +25,19 @@ async function post(url, body = {}) {
 
 // ---------- Preview ----------
 
+// In TV mode the display fills its window, so the preview is shaped like a television
+// and the resolution choice does not apply.
+function shapePreview() {
+  const tv = Boolean(state?.tv_mode);
+  const [w, h] = tv ? [16, 9] : resolution.split("x").map(Number);
+  $("preview").style.aspectRatio = `${w} / ${h}`;
+  $("preview").classList.toggle("tv", tv);
+  $("res").disabled = tv;
+}
+
 function setResolution(value) {
   resolution = value;
-  const [w, h] = value.split("x").map(Number);
-  $("preview").style.aspectRatio = `${w} / ${h}`;
+  shapePreview();
   if (!frame.getAttribute("src")) {
     frame.src = `/display?preview=1&res=${value}`;
   } else {
@@ -39,6 +48,7 @@ function setResolution(value) {
 $("res").addEventListener("change", (e) => setResolution(e.target.value));
 $("mode").addEventListener("change", (e) => send("set_display_mode", { mode: e.target.value }));
 $("theme").addEventListener("change", (e) => send("set_theme", { theme: e.target.value }));
+$("tv").addEventListener("change", (e) => send("set_tv_mode", { on: e.target.checked }));
 
 let brightTimer = null;
 $("bright").addEventListener("input", (e) => {
@@ -191,6 +201,8 @@ function onState(next) {
     for (const [key, name] of Object.entries(state.themes)) themes.append(new Option(name, key));
   }
   themes.value = state.theme.id;
+  $("tv").checked = state.tv_mode;
+  if (resolution) shapePreview();
   if (document.activeElement !== $("bright")) {
     $("bright").value = state.brightness;
     $("bright-out").textContent = `${Math.round(state.brightness * 100)}%`;

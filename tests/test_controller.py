@@ -372,3 +372,26 @@ async def test_set_theme_action(controller):
     assert controller.theme() == "green"
     assert not (await controller.dispatch("set_theme", {"theme": "pink"}))["ok"]
     assert controller.theme() == "green"
+
+
+async def test_tv_mode_setting_toggles_and_persists(controller, config):
+    assert controller.snapshot()["tv_mode"] is False
+    await press(controller, "home")
+    while controller.navigator.current.selected.title != "Settings":
+        await press(controller, "down")
+    await press(controller, "into")
+    while controller.navigator.current.selected.title != "TV mode":
+        await press(controller, "down")
+    await press(controller, "play")
+    assert controller.navigator.current.selected.subtitle == "On"
+    assert controller.snapshot()["tv_mode"] is True
+    assert Store(config.state_path).state.tv_mode is True
+    assert (await controller.dispatch("set_tv_mode", {"on": False}))["ok"]
+    assert controller.navigator.current.selected.subtitle == "Off"
+    assert not (await controller.dispatch("set_tv_mode", {"on": "yes"}))["ok"]
+
+
+async def test_tv_mode_default_from_config(config, backend, clock, noon):
+    config.display.tv_mode = True
+    controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=noon)
+    assert controller.tv_mode() is True

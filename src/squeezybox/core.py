@@ -450,6 +450,7 @@ class Controller:
             ("display_mode", "Display", MODE_NAMES[self.mode]),
             ("brightness", "Brightness", f"{round(brightness * 100)}%"),
             ("theme", "Colour", THEMES[self.theme()]["name"]),
+            ("tv_mode", "TV mode", "On" if self.tv_mode() else "Off"),
             ("clock_date", "Date on clock", "On" if show_date else "Off"),
         ]
         if self.playback and self.playback.capabilities.play_mode:
@@ -465,6 +466,10 @@ class Controller:
     def theme(self) -> str:
         stored = self.store.state.theme
         return stored if stored in THEMES else self.config.display.theme
+
+    def tv_mode(self) -> bool:
+        stored = self.store.state.tv_mode
+        return self.config.display.tv_mode if stored is None else stored
 
     def _clock_show_date(self) -> bool:
         stored = self.store.state.clock_show_date
@@ -666,6 +671,15 @@ class Controller:
             await self.navigator.reload()
         return theme
 
+    async def _do_set_tv_mode(self, args: dict[str, Any]) -> str:
+        on = args.get("on")
+        if not isinstance(on, bool):
+            raise ValueError("on must be true or false")
+        self.store.update(tv_mode=on)
+        if self.view == "menu" and self.navigator.current.container_id == "menu:settings":
+            await self.navigator.reload()
+        return "On" if on else "Off"
+
     async def _do_set_brightness(self, args: dict[str, Any]) -> str:
         value = float(args["value"])
         if not 0.05 <= value <= 1.0:
@@ -798,6 +812,8 @@ class Controller:
         elif key == "theme":
             names = list(THEMES)
             self.store.update(theme=names[(names.index(self.theme()) + 1) % len(names)])
+        elif key == "tv_mode":
+            self.store.update(tv_mode=not self.tv_mode())
         elif key == "clock_date":
             self.store.update(clock_show_date=not self._clock_show_date())
         elif key == "shuffle":
@@ -931,6 +947,7 @@ class Controller:
             "keys_seen": list(self.keys_seen),
             "volume_maximum": self.config.volume.maximum,
             "resolution": display.resolution,
+            "tv_mode": self.tv_mode(),
             "resolutions": {k: list(v) for k, v in RESOLUTIONS.items()},
             "server_time": time.time(),
         }

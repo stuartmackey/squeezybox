@@ -77,7 +77,9 @@ scaled to the window. Dot-matrix text uses a bundled 5x7 font drawn on canvas wi
 dots; it is drawn once per change and scrolled with CSS transforms, which the compositor
 handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn statically.
 
-**Tall screens.** `1920x1080` is for testing on a television. Screens narrower than
+**TV mode.** A setting (Settings > TV mode, or `display.tv_mode`) separate from the panel
+resolution: the stage takes the window's own size, so any layout fills a television of
+any resolution. The panel resolution applies again when it is off. Screens narrower than
 2.5:1 take `--u` from the width instead (as if the panel were 1920 x 515), so type stays
 the same size and the extra height goes on bigger artwork (120 units square), eleven menu rows instead of four
 and an "Up next" list of the next three queue items on Now Playing (artwork mode only;

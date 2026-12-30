@@ -19,7 +19,6 @@ RESOLUTIONS: dict[str, tuple[int, int]] = {
     "1920x480": (1920, 480),
     "1480x320": (1480, 320),
     "1280x400": (1280, 400),
-    "1920x1080": (1920, 1080),  # a television, for testing before the panel arrives
 }
 
 DISPLAY_MODES = ("classic", "artwork", "minimal")
@@ -136,6 +135,9 @@ class DisplayConfig:
     resolution: str = "1920x515"
     mode: str = "artwork"
     theme: str = "turquoise"  # the starting colour scheme; Settings can change it
+    # Fill whatever screen the display is on (a television), instead of drawing at the
+    # panel resolution above. The starting value; Settings can change it.
+    tv_mode: bool = False
     timezone: str = ""  # empty means the operating system timezone
     clock_24h: bool = True
     clock_show_date: bool = False
