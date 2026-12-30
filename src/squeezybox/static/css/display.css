@@ -270,6 +270,9 @@ body {
 .tall .classic { gap: calc(var(--u) * 2.2); }
 .tall .classic-top { margin-bottom: calc(var(--u) * 0.8); }
 .tall .classic-list { display: flex; flex-direction: column; gap: calc(var(--u) * 2.2); }
+/* A gap sets the next tracks apart from the one playing. Only rows below the title
+   move, so the status line and title stay level with the menus. */
+.tall #classic-next { margin-top: calc(var(--u) * 5); }
 
 /* ---------- Classic menus ---------- */
 
