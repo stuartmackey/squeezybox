@@ -458,8 +458,15 @@ function clockStrings() {
   const time = new Intl.DateTimeFormat("en-GB", {
     timeZone: tz, hour: state.clock.h24 ? "2-digit" : "numeric", minute: "2-digit", hourCycle: state.clock.h24 ? "h23" : "h12",
   }).format(now).replace(/\s?[ap]m$/i, "");
-  const date = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", day: "numeric", month: "long" }).format(now);
+  // "Wednesday 30th December": the day gets its suffix, as dates are usually written here.
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long", day: "numeric", month: "long" }).formatToParts(now);
+  const date = parts.map((p) => (p.type === "day" ? p.value + ordinal(Number(p.value)) : p.value)).join("");
   return { time, date: date.replace(",", "") };
+}
+
+function ordinal(day) {
+  if (day >= 11 && day <= 13) return "th";
+  return { 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th";
 }
 
 function renderClock(force = false) {
