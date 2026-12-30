@@ -541,6 +541,9 @@ body {
   margin-bottom: calc(var(--u) * 4);
 }
 
+/* The list takes all the free space above it, so the progress bar follows directly. */
+.tall .np-next.active + .np-progress { margin-top: 0; }
+
 .np-next-label {
   font-size: calc(var(--u) * 5);
   font-weight: 600;
