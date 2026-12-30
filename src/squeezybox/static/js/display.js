@@ -19,7 +19,9 @@ const TALL_RATIO = 2.5;
 const PANEL_RATIO = 515 / 1920;
 // Menu rows shown above and below the highlighted one.
 const MENU_ROWS = { strip: [1, 2], tall: [4, 6] };
-const COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b" };
+// Set from the server's colour scheme (Settings > Colour); turquoise until then.
+let COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b" };
+let themeId = "";
 const SOURCE_NAMES = { spotify: "Spotify", radio: "Radio", line_in: "Line-in", tv: "TV", streaming: "Streaming" };
 const ICONS = {
   playing: '<svg viewBox="0 0 10 12"><path d="M0 0L10 6L0 12Z"/></svg>',
@@ -121,11 +123,26 @@ function acknowledgeKey(next) {
   setTimeout(() => dot.classList.remove("on"), 120);
 }
 
+// Colours come from the selected scheme: CSS variables for text and glow, and COLORS for
+// the dot-matrix canvases, which are redrawn when the scheme changes.
+function applyTheme(theme) {
+  if (!theme || theme.id === themeId) return;
+  themeId = theme.id;
+  const root = document.documentElement.style;
+  for (const key of ["primary", "secondary", "muted", "track", "active"]) root.setProperty(`--${key}`, theme[key]);
+  root.setProperty("--glow-rgb", theme.glow);
+  COLORS = { primary: theme.primary, secondary: theme.secondary, muted: theme.muted };
+  lastClock = "";
+  lastClassic = "";
+  $("classic-time").dataset.text = "";
+}
+
 function onState(next) {
   const firstState = state === null;
   const resolutionChanged = state?.resolution !== next.resolution;
   acknowledgeKey(next);
   state = next;
+  applyTheme(next.theme);
   if (firstState || resolutionChanged) applySize();
   renderAll();
 }

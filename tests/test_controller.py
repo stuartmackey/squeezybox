@@ -349,3 +349,26 @@ async def test_up_next_follows_the_track_and_hides_with_shuffle(controller, back
     await backend.set_play_mode(LIVING, True, "none")
     await controller.refresh_playback()
     assert controller.up_next == []
+
+
+async def test_colour_setting_cycles_and_persists(controller, config):
+    assert controller.snapshot()["theme"]["id"] == "turquoise"
+    await press(controller, "home")
+    while controller.navigator.current.selected.title != "Settings":
+        await press(controller, "down")
+    await press(controller, "into")
+    while controller.navigator.current.selected.title != "Colour":
+        await press(controller, "down")
+    assert controller.navigator.current.selected.subtitle == "Turquoise"
+    await press(controller, "play")
+    assert controller.navigator.current.selected.subtitle == "Amber"
+    snapshot = controller.snapshot()
+    assert snapshot["theme"]["id"] == "amber" and snapshot["theme"]["primary"].startswith("#")
+    assert Store(config.state_path).state.theme == "amber"
+
+
+async def test_set_theme_action(controller):
+    assert (await controller.dispatch("set_theme", {"theme": "green"}))["ok"]
+    assert controller.theme() == "green"
+    assert not (await controller.dispatch("set_theme", {"theme": "pink"}))["ok"]
+    assert controller.theme() == "green"

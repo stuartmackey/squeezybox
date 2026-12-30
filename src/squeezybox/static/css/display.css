@@ -16,7 +16,8 @@
   --muted: #317e7b;
   --track: #183a3a;
   --active: #70fff4;
-  --glow: 0 0 calc(var(--u) * 0.9) rgba(112, 255, 244, 0.35);
+  --glow-rgb: 112, 255, 244; /* the colour scheme's glow, as "r, g, b" */
+  --glow: 0 0 calc(var(--u) * 0.9) rgba(var(--glow-rgb), 0.35);
   --u: 5.15px;
 }
 
@@ -201,7 +202,7 @@ body {
   position: absolute;
   inset: 0;
   background: var(--active);
-  box-shadow: 0 0 calc(var(--u) * 1) rgba(112, 255, 244, 0.5);
+  box-shadow: 0 0 calc(var(--u) * 1) rgba(var(--glow-rgb), 0.5);
   transform-origin: 0 50%;
   transform: scaleX(0);
 }
@@ -364,7 +365,7 @@ body {
   bottom: 22%;
   width: calc(var(--u) * 1.4);
   background: var(--active);
-  box-shadow: 0 0 calc(var(--u) * 1.5) rgba(112, 255, 244, 0.6);
+  box-shadow: 0 0 calc(var(--u) * 1.5) rgba(var(--glow-rgb), 0.6);
 }
 
 .menu-row .menu-more {
@@ -446,7 +447,7 @@ body {
 
 .ov-segments i.on {
   background: var(--active);
-  box-shadow: 0 0 calc(var(--u) * 1.2) rgba(112, 255, 244, 0.45);
+  box-shadow: 0 0 calc(var(--u) * 1.2) rgba(var(--glow-rgb), 0.45);
 }
 
 .ov-segments i.limit { background: transparent; outline: calc(var(--u) * 0.3) solid var(--track); }

@@ -23,6 +23,7 @@ class RuntimeState:
     display_mode: str = ""
     brightness: float | None = None
     clock_show_date: bool | None = None
+    theme: str = ""
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
     known_speakers: list[str] = field(default_factory=list)
 

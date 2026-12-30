@@ -24,6 +24,47 @@ RESOLUTIONS: dict[str, tuple[int, int]] = {
 
 DISPLAY_MODES = ("classic", "artwork", "minimal")
 
+# Colour schemes, chosen in Settings. Each is tuned as a set: bright, mid and dim text,
+# the empty part of bars ("track"), highlights ("active") and the glow colour (RGB).
+THEMES: dict[str, dict[str, str]] = {
+    "turquoise": {
+        "name": "Turquoise",
+        "primary": "#83fffa",
+        "secondary": "#55c9c5",
+        "muted": "#317e7b",
+        "track": "#183a3a",
+        "active": "#70fff4",
+        "glow": "112, 255, 244",
+    },
+    "amber": {
+        "name": "Amber",
+        "primary": "#ffc46b",
+        "secondary": "#d69a3f",
+        "muted": "#8a6228",
+        "track": "#3a2a12",
+        "active": "#ffb547",
+        "glow": "255, 181, 71",
+    },
+    "green": {
+        "name": "Green",
+        "primary": "#8cffa8",
+        "secondary": "#5bc97a",
+        "muted": "#327e48",
+        "track": "#183a22",
+        "active": "#74ff97",
+        "glow": "116, 255, 151",
+    },
+    "ice": {
+        "name": "Ice blue",
+        "primary": "#bfe8ff",
+        "secondary": "#86b9dc",
+        "muted": "#4a6c86",
+        "track": "#1c2c3a",
+        "active": "#a8deff",
+        "glow": "168, 222, 255",
+    },
+}
+
 DEFAULT_KEYS: dict[str, str] = {
     " ": "play_pause",
     "Enter": "play",
@@ -94,6 +135,7 @@ class SonosConfig:
 class DisplayConfig:
     resolution: str = "1920x515"
     mode: str = "artwork"
+    theme: str = "turquoise"  # the starting colour scheme; Settings can change it
     timezone: str = ""  # empty means the operating system timezone
     clock_24h: bool = True
     clock_show_date: bool = False
@@ -146,6 +188,8 @@ class Config:
             raise ValueError(f"display.resolution must be one of {sorted(RESOLUTIONS)}")
         if self.display.mode not in DISPLAY_MODES:
             raise ValueError(f"display.mode must be one of {DISPLAY_MODES}")
+        if self.display.theme not in THEMES:
+            raise ValueError(f"display.theme must be one of {sorted(THEMES)}")
         if not 0 <= self.volume.maximum <= 100:
             raise ValueError("volume.maximum must be between 0 and 100")
         if not 1 <= self.volume.step <= 20:

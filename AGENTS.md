@@ -50,7 +50,10 @@ uv run ruff check src tests && uv run ruff format src tests
   The browser renders snapshots and holds no application logic.
 * Backends implement `sonos/backend.py`. Blocking SoCo calls run in `asyncio.to_thread`.
 * `config.toml` is hand-edited only; runtime changes go to `store.py`.
-* Visual style: black background, turquoise text (`#83FFFA`, `#55C9C5`, `#317E7B`),
+* Colours come from the schemes in `config.THEMES` (Settings > Colour; turquoise by
+  default). Never hard-code a colour in the display: use the CSS variables, `--glow-rgb`
+  or `COLORS` in `display.js`.
+* Visual style: black background, turquoise text by default (`#83FFFA`, `#55C9C5`, `#317E7B`),
   restrained glow, no cards, rounded panels, gradients, sidebars or permanent buttons on
   the display. Dot-matrix type for the clock and Classic mode; Nunito elsewhere.
 * Sizes in display CSS use `--u` (a hundredth of the panel height).

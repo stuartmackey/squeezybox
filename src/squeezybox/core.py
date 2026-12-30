@@ -20,7 +20,7 @@ from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .config import DISPLAY_MODES, RESOLUTIONS, Config
+from .config import DISPLAY_MODES, RESOLUTIONS, THEMES, Config
 from .inputs.actions import WAKE_ONLY, Action
 from .navigation import Navigator
 from .sonos.backend import BackendError, SonosBackend
@@ -449,6 +449,7 @@ class Controller:
         settings = [
             ("display_mode", "Display", MODE_NAMES[self.mode]),
             ("brightness", "Brightness", f"{round(brightness * 100)}%"),
+            ("theme", "Colour", THEMES[self.theme()]["name"]),
             ("clock_date", "Date on clock", "On" if show_date else "Off"),
         ]
         if self.playback and self.playback.capabilities.play_mode:
@@ -460,6 +461,10 @@ class Controller:
             LibraryItem(f"setting:{key}", title, "setting", subtitle=value, playable=True)
             for key, title, value in settings
         ]
+
+    def theme(self) -> str:
+        stored = self.store.state.theme
+        return stored if stored in THEMES else self.config.display.theme
 
     def _clock_show_date(self) -> bool:
         stored = self.store.state.clock_show_date
@@ -652,6 +657,15 @@ class Controller:
         self._set_mode(str(args["mode"]))
         return self.mode
 
+    async def _do_set_theme(self, args: dict[str, Any]) -> str:
+        theme = str(args["theme"])
+        if theme not in THEMES:
+            raise ValueError(f"unknown colour {theme!r}")
+        self.store.update(theme=theme)
+        if self.view == "menu" and self.navigator.current.container_id == "menu:settings":
+            await self.navigator.reload()
+        return theme
+
     async def _do_set_brightness(self, args: dict[str, Any]) -> str:
         value = float(args["value"])
         if not 0.05 <= value <= 1.0:
@@ -781,6 +795,9 @@ class Controller:
                 range(len(BRIGHTNESS_STEPS)), key=lambda i: abs(BRIGHTNESS_STEPS[i] - current)
             )
             self.store.update(brightness=BRIGHTNESS_STEPS[(nearest + 1) % len(BRIGHTNESS_STEPS)])
+        elif key == "theme":
+            names = list(THEMES)
+            self.store.update(theme=names[(names.index(self.theme()) + 1) % len(names)])
         elif key == "clock_date":
             self.store.update(clock_show_date=not self._clock_show_date())
         elif key == "shuffle":
@@ -892,6 +909,8 @@ class Controller:
             "mode": self.mode,
             "standby": self.standby,
             "brightness": self.brightness(),
+            "theme": {"id": self.theme(), **THEMES[self.theme()]},
+            "themes": {key: value["name"] for key, value in THEMES.items()},
             "clock": {
                 "timezone": self.timezone,
                 "h24": display.clock_24h,

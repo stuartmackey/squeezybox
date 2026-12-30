@@ -78,3 +78,12 @@ def test_store_ignores_corrupt_file_and_bad_presets(tmp_path):
     assert Store(path).state.room == ""
     path.write_text(json.dumps({"presets": {"11": {}, "x": {}, "2": {"item": {}}}, "junk": 1}))
     assert list(Store(path).state.presets) == ["2"]
+
+
+def test_unknown_theme_rejected():
+    from squeezybox.config import Config
+
+    config = Config()
+    config.display.theme = "pink"
+    with pytest.raises(ValueError, match="display.theme"):
+        config.validate()
