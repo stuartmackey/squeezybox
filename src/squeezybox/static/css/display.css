@@ -528,7 +528,7 @@ body {
 .tall .np-art,
 .tall .menu-art { width: calc(var(--u) * 120); height: calc(var(--u) * 120); }
 /* A little taller than the artwork, to fit five Up next rows. */
-.tall .np-body { height: calc(var(--u) * 130); }
+.tall .np-body { height: calc(var(--u) * 140); }
 .tall .np-art-none {
   background:
     radial-gradient(circle at 50% 50%, var(--muted) 0 calc(var(--u) * 4), transparent calc(var(--u) * 4.3)),
