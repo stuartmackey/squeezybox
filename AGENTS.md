@@ -67,7 +67,8 @@ uv run ruff check src tests && uv run ruff format src tests
 
 ## Key behaviour
 
-* Enter plays the selected item (replacing the queue); `A` adds it; Right opens. Play on
+* Enter plays the selected item (replacing the queue); `A` adds it; Right opens. On a
+  remote, OK acts on release: a tap plays, holding it for a second adds. Play on
   Now Playing resumes. Holding Back (Left) for a second goes home. Lists wrap round.
 * Presets: keys 1 to 9 and 0 (preset 10). Tap plays; hold 2 seconds saves the highlighted
   item, or the current item from Now Playing.

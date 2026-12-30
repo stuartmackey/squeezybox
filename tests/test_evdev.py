@@ -40,6 +40,7 @@ async def test_repeat_only_for_repeatable_actions(clock):
     remote.handle_key(115, 2)
     remote.handle_key(352, 1)  # OK
     remote.handle_key(352, 2)
+    remote.handle_key(352, 0)  # OK acts on release
     await settle()
     assert [a for a, _ in rec.actions] == ["volume_up", "volume_up", "play"]
 
@@ -100,3 +101,23 @@ async def test_holding_back_goes_home(clock):
     remote.poll_holds()
     await settle()
     assert [a for a, _ in rec.actions] == ["back", "home", "back"]
+
+
+async def test_ok_tap_plays_and_hold_adds(clock):
+    rec = Recorder()
+    remote = EvdevInput("test", rec.dispatch, rec.record, clock=clock)
+    remote.handle_key(352, 1)  # KEY_OK, tapped: plays on release
+    clock.advance(0.2)
+    remote.poll_holds()
+    await settle()
+    assert rec.actions == []
+    remote.handle_key(352, 0)
+    remote.handle_key(352, 1)  # held: adds after a second, and nothing on release
+    clock.advance(0.5)
+    remote.handle_key(352, 2)  # auto-repeat while held is ignored
+    clock.advance(0.6)
+    remote.poll_holds()
+    remote.poll_holds()
+    remote.handle_key(352, 0)
+    await settle()
+    assert [a for a, _ in rec.actions] == ["play", "add"]

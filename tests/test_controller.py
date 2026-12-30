@@ -395,3 +395,11 @@ async def test_tv_mode_default_from_config(config, backend, clock, noon):
     config.display.tv_mode = True
     controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=noon)
     assert controller.tv_mode() is True
+
+
+async def test_add_does_nothing_on_now_playing(controller):
+    controller.view = "now_playing"
+    before = controller.playback.queue_length if controller.playback else None
+    assert (await controller.dispatch("add"))["message"] == ""
+    after = controller.playback.queue_length if controller.playback else None
+    assert before == after

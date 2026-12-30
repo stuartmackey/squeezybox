@@ -786,6 +786,8 @@ class Controller:
         return ""
 
     async def _do_add(self, args: dict[str, Any]) -> str:
+        if self.view != "menu":
+            return ""  # nothing is selected on Now Playing or the clock
         item = self._selected()
         if item is None:
             return ""

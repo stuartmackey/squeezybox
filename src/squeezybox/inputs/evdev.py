@@ -30,6 +30,10 @@ EV_KEY = 1
 EVIOCGRAB = 0x40044590
 RETRY_SECONDS = 5.0
 HOME_HOLD_SECONDS = 1.0  # holding Back (Left) goes to the home menu, as on the original
+# Holding OK adds the selection to the queue, so a remote needs no Add button; a tap
+# plays it. The tap acts on release, as only then is it known not to be a hold.
+ADD_HOLD_SECONDS = 1.0
+OK_KEYS = {"KEY_OK", "KEY_SELECT", "KEY_ENTER"}
 
 # Linux key codes (input-event-codes.h) for buttons found on TV and media remotes.
 KEY_NAMES: dict[int, str] = {
@@ -130,6 +134,8 @@ class EvdevInput:
         self._held: dict[int, float] = {}  # preset slot -> press time
         self._fired: set[int] = set()
         self._back_since: float | None = None
+        self._ok_since: float | None = None
+        self._ok_fired = False
         self._pending: set[asyncio.Task[Any]] = set()
 
     async def start(self) -> None:
@@ -215,6 +221,15 @@ class EvdevInput:
                     self._fire(Action.PRESET_RECALL, {"slot": slot})
             return
         action = self.keymap.get(name)
+        if name in OK_KEYS and action == Action.PLAY:
+            if value == 1:
+                self.record(name, code, action)
+                self._ok_since, self._ok_fired = self.clock(), False
+            elif value == 0 and self._ok_since is not None:
+                if not self._ok_fired:
+                    self._fire(Action.PLAY)
+                self._ok_since = None
+            return
         if value == 1:
             self.record(name, code, action)
             if action:
@@ -231,6 +246,13 @@ class EvdevInput:
         if self._back_since is not None and now - self._back_since >= HOME_HOLD_SECONDS:
             self._back_since = None
             self._fire(Action.HOME)
+        if (
+            self._ok_since is not None
+            and not self._ok_fired
+            and now - self._ok_since >= ADD_HOLD_SECONDS
+        ):
+            self._ok_fired = True
+            self._fire(Action.ADD)
         for slot, pressed in list(self._held.items()):
             if slot not in self._fired and now - pressed >= self.hold_seconds:
                 self._fired.add(slot)
