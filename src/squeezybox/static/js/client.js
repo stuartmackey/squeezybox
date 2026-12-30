@@ -8,6 +8,7 @@ export class Connection {
     this.serverOffset = 0;
     this.nextId = 1;
     this.retry = 500;
+    this.build = null;
     this.connect();
   }
 
@@ -21,7 +22,11 @@ export class Connection {
     };
     ws.onmessage = (event) => {
       const msg = JSON.parse(event.data);
-      if (msg.type === "state") {
+      if (msg.type === "hello") {
+        // After a deploy the server has new browser files: load them.
+        if (this.build && this.build !== msg.build) location.reload();
+        this.build = msg.build;
+      } else if (msg.type === "state") {
         this.serverOffset = msg.server_time - Date.now() / 1000;
         this.onState(msg);
       }

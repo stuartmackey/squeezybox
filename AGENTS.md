@@ -81,6 +81,8 @@ uv run ruff check src tests && uv run ruff format src tests
   the user's home only; `uninstall` removes them. Python dependencies on the Pi come
   hash-pinned from `deployment/requirements.txt` (regenerate with `uv export --format
   requirements-txt --frozen --no-dev --no-emit-project -o deployment/requirements.txt`).
+  Open pages reload themselves when the server restarts with changed browser files
+  (a fingerprint sent on each WebSocket connection), so a deploy needs no Chromium restart.
 * Infrared: the Argon case's receiver is enabled on the Pi with
   `dtoverlay=gpio-ir,gpio_pin=23` (added by the owner; backup `config.txt.before-ir`).
   `inputs/lirc.py` reads `/dev/lirc0` raw and decodes NEC, as enabling kernel decoders

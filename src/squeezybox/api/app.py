@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import time
 from collections.abc import AsyncIterator
@@ -35,6 +36,25 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 NO_CACHE = {"Cache-Control": "no-cache"}
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    """Browser files that are always checked with the server before use (a cheap 304),
+    so a reload after a deploy never mixes old and new scripts."""
+
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
+
+
+def static_build(directory: Path = STATIC) -> str:
+    """A fingerprint of the browser files, so open pages can tell when they are stale."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in directory.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(directory).as_posix().encode())
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
+
+
 def origin_allowed(origin: str | None, host: str | None) -> bool:
     """Reject cross-origin browser requests. Non-browser clients send no Origin."""
     if origin is None:
@@ -56,6 +76,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         else None
     )
     speaker_misses: dict[str, float] = {}  # artwork URLs the speaker had none for
+    build = static_build()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -69,7 +90,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
 
     app = FastAPI(title="Squeezybox", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.controller = controller
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=STATIC), name="static")
 
     def check_origin(request: Request) -> None:
         if not origin_allowed(request.headers.get("origin"), request.headers.get("host")):
@@ -192,6 +213,9 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
             await ws.close(code=1008)
             return
         await ws.accept()
+        # Sent first on every connection: a page that reconnects to a server with new
+        # browser files reloads itself (see client.js).
+        await ws.send_json({"type": "hello", "build": build})
         queue = controller.subscribe()
 
         async def sender() -> None:

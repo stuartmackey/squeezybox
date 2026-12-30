@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from squeezybox.api.app import create_app, origin_allowed
+from squeezybox.api.app import create_app, origin_allowed, static_build
 from squeezybox.api.artwork import ArtworkProxy
 from squeezybox.core import Controller
 from squeezybox.sonos.mock import MockBackend
@@ -64,6 +64,8 @@ def test_form_post_refused(client):
 
 def test_websocket_state_and_actions(client):
     with client.websocket_connect("/ws") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "hello" and hello["build"] == static_build()
         first = ws.receive_json()
         assert first["type"] == "state"
         ws.send_json({"action": "home", "id": 7})
@@ -133,3 +135,19 @@ def test_media_keys_mapped_by_default(client):
     keys = client.get("/api/keymap").json()["keys"]
     assert keys["MediaPlayPause"] == "play_pause"
     assert keys["BrowserBack"] == "back"
+
+
+def test_static_build_changes_with_files(tmp_path):
+    (tmp_path / "js").mkdir()
+    (tmp_path / "js" / "a.js").write_text("one")
+    before = static_build(tmp_path)
+    assert static_build(tmp_path) == before
+    (tmp_path / "js" / "a.js").write_text("two")
+    assert static_build(tmp_path) != before
+
+
+def test_static_files_are_revalidated(client):
+    response = client.get("/static/js/display.js")
+    assert response.headers["cache-control"] == "no-cache"
+    again = client.get("/static/js/display.js", headers={"If-None-Match": response.headers["etag"]})
+    assert again.status_code == 304
