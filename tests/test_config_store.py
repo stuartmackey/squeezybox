@@ -64,11 +64,11 @@ def test_keymap_rejects_unknown_actions_and_number_keys():
 def test_store_round_trip(tmp_path):
     path = tmp_path / "state.json"
     store = Store(path)
-    store.update(room="RINCON_1", display_mode="classic")
+    store.update(room="RINCON_1", typeface="dots")
     store.set_preset(3, {"item": {"id": "album:x", "title": "X", "kind": "album"}})
     again = Store(path)
     assert again.state.room == "RINCON_1"
-    assert again.state.display_mode == "classic"
+    assert again.state.typeface == "dots"
     assert again.get_preset(3)["item"]["title"] == "X"
 
 

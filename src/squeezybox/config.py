@@ -15,13 +15,29 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 RESOLUTIONS: dict[str, tuple[int, int]] = {
-    "1920x515": (1920, 515),
     "1920x480": (1920, 480),
-    "1480x320": (1480, 320),
-    "1280x400": (1280, 400),
 }
 
-DISPLAY_MODES = ("classic", "artwork", "minimal")
+# The display's look: three settings, chosen in Settings (saved in state.json); the
+# starting values come from [display] in config.toml.
+ARTWORK = {"on": "On", "off": "Off", "start": "At track start"}
+TEXT_SIZES = {"small": "Small", "normal": "Normal", "large": "Large", "xlarge": "Extra large"}
+# Dot-matrix, or a typeface in static/fonts (all under the SIL Open Font Licence). Every
+# typeface is drawn at Nunito's capital height, so only letter shapes and widths differ.
+# The faces after Nunito are under trial and may be removed.
+TYPEFACES = {
+    "dots": "Dot-matrix",
+    "nunito": "Nunito",
+    "atkinson": "Atkinson Hyperlegible",
+    "lexend": "Lexend",
+    "inter": "Inter",
+    "figtree": "Figtree",
+    "redhat": "Red Hat Display",
+    "barlow": "Barlow Semi Condensed",
+    "sofia": "Sofia Sans Condensed",
+    "saira": "Saira Semi Condensed",
+    "rajdhani": "Rajdhani",
+}
 
 # Colour schemes, chosen in Settings. Each is tuned as a set: bright, mid and dim text,
 # the empty part of bars ("track"), highlights ("active") and the glow colour (RGB).
@@ -85,6 +101,7 @@ DEFAULT_KEYS: dict[str, str] = {
     "q": "queue",
     "r": "rooms",
     "d": "display_mode",
+    "s": "text_size",
     "c": "standby",
     "i": "now_playing",
     # Media and TV remote keys (HDMI-CEC remotes, USB IR receivers, media keyboards).
@@ -146,8 +163,11 @@ class SonosConfig:
 
 @dataclass
 class DisplayConfig:
-    resolution: str = "1920x515"
-    mode: str = "artwork"
+    resolution: str = "1920x480"  # the 8.8" panel
+    artwork: str = "on"  # on, off, or "start": shown for a while when a track starts
+    artwork_seconds: float = 10.0  # how long, with "start"
+    text_size: str = "normal"  # small, normal, large or xlarge
+    typeface: str = "nunito"  # "dots" for dot-matrix, or a key of TYPEFACES
     theme: str = "turquoise"  # the starting colour scheme; Settings can change it
     # Fill whatever screen the display is on (a television), instead of drawing at the
     # panel resolution above. The starting value; Settings can change it.
@@ -202,8 +222,13 @@ class Config:
             raise ValueError(f"sonos.mode must be 'mock' or 'real', not {self.sonos.mode!r}")
         if self.display.resolution not in RESOLUTIONS:
             raise ValueError(f"display.resolution must be one of {sorted(RESOLUTIONS)}")
-        if self.display.mode not in DISPLAY_MODES:
-            raise ValueError(f"display.mode must be one of {DISPLAY_MODES}")
+        for name, options in (
+            ("artwork", ARTWORK),
+            ("text_size", TEXT_SIZES),
+            ("typeface", TYPEFACES),
+        ):
+            if getattr(self.display, name) not in options:
+                raise ValueError(f"display.{name} must be one of {sorted(options)}")
         if self.display.theme not in THEMES:
             raise ValueError(f"display.theme must be one of {sorted(THEMES)}")
         if not 0 <= self.volume.maximum <= 100:

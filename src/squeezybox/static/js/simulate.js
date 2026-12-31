@@ -5,7 +5,7 @@
 // television, centred on black, optionally inside a mock-up of the enclosure. Its
 // settings come from the server, so a keyboard here and the /dev page on a phone share
 // them. With simulation off, nothing here draws anything or takes any key except the
-// Shift+1 to Shift+3 shortcuts that turn it on, which had no meaning before.
+// Shift + 1 and Shift + 4, which had no meaning before.
 
 const CAP_HEIGHT = 0.705; // Nunito's capital height, as a fraction of the font size
 // The enclosure mock-up, in millimetres: one sheet of tinted black acrylic across the
@@ -16,37 +16,28 @@ const BOX = { frame: 10, bezel: 3, knobZone: 56, knob: 35, ir: 3 };
 const LABEL_MS = 2000;
 const HELP_MS = 20000;
 
-const PROFILE_KEYS = { Digit1: "small", Digit2: "medium", Digit3: "large" };
-const LAYOUT_KEYS = { KeyA: "artwork", KeyC: "classic", KeyH: "hybrid", KeyL: "large", KeyS: "standby" };
-const TOGGLE_KEYS = { KeyE: "enclosure", KeyK: "calibrate", KeyI: "diagnostics" };
+const PROFILE_KEYS = { Digit1: "small" };
+const TOGGLE_KEYS = { KeyE: "enclosure", KeyK: "calibrate", KeyI: "diagnostics", KeyO: "outline" };
 
 const HELP = [
   ["Shift + 1", "8.8 inch display (1920 × 480)"],
-  ["Shift + 2", "11.9 inch display (1480 × 320)"],
-  ["Shift + 3", "12.6 inch display (1920 × 515)"],
   ["Shift + 4", "Normal full screen display"],
-  ["Shift + A", "Artwork layout"],
-  ["Shift + C", "Classic layout"],
-  ["Shift + H", "Hybrid layout"],
-  ["Shift + L", "Large text layout"],
-  ["Shift + S", "Standby clock"],
+  ["D / S", "Dot-matrix or text / next text size"],
   ["Shift + E", "Wooden enclosure on or off"],
   ["Shift + K", "Calibration on or off"],
   ["Shift + I", "Diagnostics on or off"],
+  ["Shift + O", "Outline of the panel's edge on or off"],
   ["← →", "While calibrating: adjust by 0.1% (with Shift, 1%)"],
   ["?", "This list"],
 ];
 
 // Used before the server's settings arrive, and by the server-less demo page.
 const DEFAULTS = {
-  enabled: false, profile: "large", layout: "current", enclosure: false, calibrate: false,
-  diagnostics: false, calibration: 1, tv_diagonal: 43, hybrid_seconds: 10, large_alternate: false,
+  enabled: false, profile: "small", enclosure: false, calibrate: false,
+  diagnostics: false, calibration: 1, tv_diagonal: 43, outline: false,
   profiles: {
     small: { name: "8.8 inch", resolution: [1920, 480], size_mm: [217, 54] },
-    medium: { name: "11.9 inch", resolution: [1480, 320], size_mm: [295, 64] },
-    large: { name: "12.6 inch", resolution: [1920, 515], size_mm: [309, 83] },
   },
-  layouts: { current: "Display setting", artwork: "Artwork", classic: "Classic", hybrid: "Hybrid", large: "Large text", standby: "Standby clock" },
 };
 
 const el = (cls, parent, tag = "div") => {
@@ -59,14 +50,14 @@ const px = (n) => `${Math.round(n * 10) / 10}px`;
 
 export class Simulation {
   // allowed: false on the /dev preview, which always shows the plain display.
-  // overrides: settings from the address (?sim=1&profile=small&layout=classic), which
+  // overrides: settings from the address (?sim=1&enclosure=1), which
   // take precedence over the server's, for testing without changing them.
   constructor({ allowed, overrides = {}, send }) {
     this.allowed = allowed;
     this.overrides = overrides;
     this.send = send;
     this.settings = { ...DEFAULTS, ...overrides };
-    this.seen = null; // profile and layout last shown, for the identification label
+    this.seen = null; // what was last shown, for the identification label
     this.help = false;
     this.labelTimer = null;
     this.helpTimer = null;
@@ -90,7 +81,8 @@ export class Simulation {
     const before = this.layoutKey();
     this.settings = { ...DEFAULTS, ...(server || {}), ...this.overrides };
     const changed = before !== this.layoutKey();
-    const shown = this.active() ? `${this.settings.profile}|${this.settings.layout}` : "off";
+    const s = this.settings;
+    const shown = this.active() ? s.profile : "off";
     if (this.seen !== null && shown !== this.seen) this.showLabel();
     this.seen = shown;
     return changed;
@@ -98,26 +90,26 @@ export class Simulation {
 
   layoutKey() {
     const s = this.settings;
-    return JSON.stringify([this.active(), s.profile, s.calibration, s.tv_diagonal, s.enclosure]);
+    return JSON.stringify([this.shown(), s.profile, s.calibration, s.tv_diagonal, s.enclosure]);
   }
 
   active() {
     return Boolean(this.allowed && this.settings.enabled && this.profile());
   }
 
+  // Whether a candidate panel is being shown: on the television, or mirrored on the /dev
+  // preview (at the panel's resolution and in its layout, but not at physical size).
+  shown() {
+    return Boolean(this.settings.enabled && this.profile());
+  }
+
+  // The panel's native resolution while mirrored on the /dev preview, or null.
+  mirrored() {
+    return !this.allowed && this.shown() ? this.profile().resolution : null;
+  }
+
   profile() {
     return this.settings.profiles?.[this.settings.profile];
-  }
-
-  // The layout chosen for the simulation, or null to follow the display mode setting.
-  layout() {
-    if (!this.active()) return null;
-    const layout = this.settings.layout;
-    return layout && layout !== "current" ? layout : null;
-  }
-
-  layoutName() {
-    return this.settings.layouts?.[this.settings.layout] || this.settings.layout;
   }
 
   // Television pixels (CSS pixels, as the whole screen) per millimetre: the screen's
@@ -206,7 +198,7 @@ export class Simulation {
     if (!this.allowed) return;
     const p = this.profile();
     this.label.textContent = this.active()
-      ? `${p.name}  ·  ${p.resolution[0]} × ${p.resolution[1]}  ·  ${this.layoutName()}`
+      ? `${p.name}  ·  ${p.resolution[0]} × ${p.resolution[1]}  ·  actual size`
       : "Full screen display";
     this.label.classList.add("active");
     clearTimeout(this.labelTimer);
@@ -253,7 +245,7 @@ export class Simulation {
       ["Rendered size", `${rect.width.toFixed(1)} × ${rect.height.toFixed(1)} px (${Math.round(rect.width * dpr)} × ${Math.round(rect.height * dpr)} device px)`],
       ["Viewport", `${innerWidth} × ${innerHeight} px, screen ${screen.width} × ${screen.height}`],
       ["Device pixel ratio", `${dpr}`],
-      ["Layout", `${this.layoutName()} (screen: ${info.screen})`],
+      ["Screen", info.screen],
       ["Capital height", cap],
       ["Calibration", `${s.calibration.toFixed(3)} (${geo.mm.toFixed(3)} px per mm)`],
       ["Television", `${s.tv_diagonal}" 16:9, ${tvW.toFixed(0)} × ${((tvW * 9) / 16).toFixed(0)} mm`],
@@ -297,8 +289,6 @@ export class Simulation {
       change = { enabled: true, profile: PROFILE_KEYS[event.code] };
     } else if (event.shiftKey && event.code === "Digit4") {
       change = { enabled: false };
-    } else if (active && event.shiftKey && LAYOUT_KEYS[event.code]) {
-      change = { layout: LAYOUT_KEYS[event.code] };
     } else if (active && event.shiftKey && TOGGLE_KEYS[event.code]) {
       const key = TOGGLE_KEYS[event.code];
       change = { [key]: !s[key] };

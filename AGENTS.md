@@ -33,11 +33,13 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
   while connecting ("ZPSTR_BUFFERING", `STREAM_STATUS`) are hidden. Bauer's logging can
   stop for hours (30 December 2026: no Absolute songs after 15:59); only the station shows.
 * Event subscriptions (`soco.events_asyncio`, needs `aiohttp`) are not yet used.
-* Display simulation (temporary, December 2026): the television shows candidate panels
-  (8.8", 11.9", 12.6") at physical size, optionally in an enclosure mock-up, with extra
-  Hybrid and Large text layouts. Settings in `simulation.py` and `state.json`; drawing in
-  `static/js/simulate.js`. Off by default; Shift + 1 to 4 or the `/dev` panel. See
+* Display simulation (temporary, December 2026): the television shows the chosen 8.8"
+  panel (1920 x 480; the other candidates were dropped) at physical size, optionally in
+  an enclosure mock-up. Settings in `simulation.py` (saved in `state.json`); drawing in
+  `static/js/simulate.js`. Off by default; Shift + 1 (on) and Shift + 4 (off) or the
+  `/dev` Display panel ("Television shows"). See
   `docs/display-simulation.md`. The Pi's `config.toml` has `[server] lan = true` for it.
+* Display redesign planned: see `docs/follow-ups.md`.
 
 ## Commands
 
@@ -72,8 +74,10 @@ uv run ruff check src tests && uv run ruff format src tests
   or `COLORS` in `display.js`.
 * Visual style: black background, turquoise text by default (`#83FFFA`, `#55C9C5`, `#317E7B`),
   restrained glow, no cards, rounded panels, gradients, sidebars or permanent buttons on
-  the display. Dot-matrix type for the clock and Classic mode; Nunito elsewhere.
-* Sizes in display CSS use `--u` (a hundredth of the panel height).
+  the display. Dot-matrix type for the clock; elsewhere the Typeface setting (Nunito by
+  default).
+* Sizes in display CSS use `--u` (a hundredth of the panel height), directly or through
+  the role sizes (`--fs-primary` and so on) that `display.js` sets from it.
 * Keep glow and animation cheap enough for Chromium on a Raspberry Pi 4.
 
 ## Key behaviour
@@ -86,10 +90,17 @@ uv run ruff check src tests && uv run ruff format src tests
   0.6 seconds). Without a long press: Add on a slot in Home > Presets saves what is playing.
 * Infrared: a button counts as released after 0.4 seconds without a frame, as the old
   Squeezebox remote misses repeat frames during a hold.
+* Rooms are mentioned on the display (status line, messages, Home > Rooms, the Rooms
+  button) only when more than one speaker is found (`Controller.multi_room`).
 * Volume controls change group volume and never exceed `volume.maximum`.
-* The display mode applies to every screen. Classic draws menus, the volume overlay and
-  messages in dot-matrix (on a TV, menus become a dot-matrix list); Minimal menus have no
-  artwork. Dot-matrix lines that would not fit shrink to the width (`fitPitch`).
+* One layout for every screen and typeface (`display.js`): lines with text roles, each
+  a ratio of the text size (`TEXT_SIZES`, `ROLES`). Dot-matrix and text put lines in the
+  same places; lines that do not fit the height are dropped, least important first.
+  Long lines scroll (`scroll.js`); messages shrink instead. The look is three settings
+  (Settings, `/dev`, `[display]` in config.toml): Artwork (on, off, at track start), Text
+  size and Typeface (dot-matrix, Nunito or a face under trial, `config.TYPEFACES`). The
+  remote's Display button switches dot-matrix and text; Size steps the text size. The
+  old display mode in `state.json` is carried over once.
 * Standby clock after `standby_timeout` without playback; navigation keys only wake,
   other keys wake and act; playback starting elsewhere wakes the display.
 

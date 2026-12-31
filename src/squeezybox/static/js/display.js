@@ -1,54 +1,63 @@
 // Appliance display: renders server state. Holds no application logic of its own.
+//
+// Every screen is built from lines with a text role (primary, secondary, tertiary,
+// label), each a fixed ratio of one base size: the text size. The look decides the
+// typeface (text, or dot-matrix drawn on canvases), whether artwork is shown and the
+// text size; lines sit in the same places whatever the typeface. Lines that do not fit
+// the height are left out, least important first.
 
 import { Connection, attachKeyboard, formatTime } from "./client.js";
 import { DemoConnection } from "./demo.js";
-import { columns as dotColumns, render as renderDots, renderBar } from "./dotmatrix.js";
-import { resetScrollers, scrollText } from "./scroll.js";
+import { columns as dotColumns, render as renderDots } from "./dotmatrix.js";
+import { resetScrollers, scrollLine } from "./scroll.js";
 import { Simulation } from "./simulate.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const stage = $("stage");
 
-// Classic mode dot pitches, in --u. The text block is kept much wider than it is tall,
-// like the original Squeezebox's 320 x 32 display, leaving black above and below.
-const CLASSIC_PITCH = 3.0; // title
-const CLASSIC_SMALL = 1.5; // status line and time
-const CLASSIC_SUB = 1.75; // artist and album
-// Tall screens (a television) keep the strip panel's type size, set by the width, and use
-// the extra height for longer lists. Anything narrower than 2.5:1 counts as tall.
+// Text sizes: the primary role's size, in --u (hundredths of the panel height). On the
+// 8.8" panel one --u is 0.54 mm, so Normal's capitals are about 12 mm high.
+const TEXT_SIZES = { small: 26, normal: 32, large: 40, xlarge: 46 };
+const ROLES = { primary: 1, secondary: 0.72, tertiary: 0.5, label: 0.46 };
+// The height a line takes in the layout, as a multiple of its size. Its box is taller
+// (display.css), so descenders and accents run into the gaps instead of being cut off.
+const SLOT = 1.0;
+const CAP = 0.705; // Nunito's capital height, as a fraction of the size
+const DOT_CAP = 6.72; // a dot-matrix capital's height in dot pitches (seven dots)
+const MARGIN = 4; // round the edge of a band, in --u
+const MIN_GAP = 1.5; // between lines, in --u
+const MAX_GAP = 8;
+const THIN_BAR = 2; // the progress bar's height without its times, in --u
+const BAND = 100; // Now Playing and overlays: the panel's height, in --u
+const TALL_ART = 140; // artwork on a television, in --u
+const TALL_BAND = 200; // Now Playing's column on a television, at most, in --u
+const DOT_GLOW = { primary: 0.6, secondary: 0.4, muted: 0 };
+// Tall screens (a television, TV mode) keep the panel's type size, set by the width, and
+// use the extra height: larger artwork, the next tracks on Now Playing, more menu rows.
 const TALL_RATIO = 2.5;
-const PANEL_RATIO = 515 / 1920;
-// Menu rows shown above and below the highlighted one.
-const MENU_ROWS = { strip: [1, 2], tall: [4, 6] };
-// Classic menus on a television: a dot-matrix list with this many rows above and below.
-const CLASSIC_MENU_ROWS = [4, 4];
-const CLASSIC_LIST = 1.6; // dot pitch of the other rows in that list, in --u
+const PANEL_RATIO = 480 / 1920;
 
 // Set from the server's colour scheme (Settings > Colour); turquoise until then.
 let COLORS = { primary: "#83fffa", secondary: "#55c9c5", muted: "#317e7b", track: "#183a3a" };
 let themeId = "";
 const SOURCE_NAMES = { spotify: "Spotify", radio: "Radio", line_in: "Line-in", tv: "TV", streaming: "Streaming" };
-const ICONS = {
-  playing: '<svg viewBox="0 0 10 12"><path d="M0 0L10 6L0 12Z"/></svg>',
-  paused: '<svg viewBox="0 0 10 12"><rect width="3.5" height="12"/><rect x="6.5" width="3.5" height="12"/></svg>',
-  stopped: '<svg viewBox="0 0 12 12"><rect width="12" height="12"/></svg>',
-};
 
 let state = null;
-let size = { w: 1920, h: 515 };
+let size = { w: 1920, h: 480 };
 let resolutionOverride = params.get("res");
-let unit = 5.15;
+let unit = 4.8;
 let scale = 1;
 let tall = false;
+let look = { face: "text", art: true, size: "normal" };
+let lookKey = "";
 let overlayTimer = null;
 let lastMenuKey = "";
 let lastClock = "";
-let lastClassic = "";
 let lastClockPitch = 0;
 
-watchArt("np-art-img", () => $("np").classList.add("no-art"));
-watchArt("menu-art-img", (img) => (img.style.visibility = "hidden"));
+watchArt("np-art-img", () => $("np").classList.add("no-art-image"));
+watchArt("menu-art-img", () => $("menu").classList.add("no-art-image"));
 
 const showOnline = (online) => $("offline").classList.toggle("active", !online);
 const conn = params.has("demo")
@@ -59,13 +68,12 @@ const conn = params.has("demo")
 // force it on or off and choose the profile and layout, for testing.
 const simOverrides = {};
 if (params.has("sim")) simOverrides.enabled = params.get("sim") === "1";
-for (const key of ["profile", "layout"]) if (params.has(key)) simOverrides[key] = params.get(key);
-for (const key of ["enclosure", "calibrate", "diagnostics", "large_alternate"]) {
+for (const key of ["profile"]) if (params.has(key)) simOverrides[key] = params.get(key);
+for (const key of ["enclosure", "calibrate", "diagnostics", "outline"]) {
   if (params.has(key)) simOverrides[key] = params.get(key) === "1";
 }
-for (const key of ["calibration", "hybrid_seconds"]) if (params.has(key)) simOverrides[key] = Number(params.get(key));
+for (const key of ["calibration"]) if (params.has(key)) simOverrides[key] = Number(params.get(key));
 const sim = new Simulation({ allowed: !params.has("preview"), overrides: simOverrides, send: (action, args) => conn.send(action, args) });
-let simLayout = null;
 
 if (!params.has("demo")) {
   attachKeyboard(window, (action, args) => conn.send(action, args), (key, code, action) => conn.reportKey(key, code, action));
@@ -75,12 +83,15 @@ if (!params.has("demo")) {
 
 // TV mode fills the window, whatever its size; otherwise the stage is the panel's
 // resolution (or the /dev preview's choice), scaled to fit.
-// With display simulation on, the stage is a candidate panel's native resolution, scaled
-// to that panel's physical size on the television.
+// With display simulation on, the stage is the simulated panel's native resolution,
+// scaled to its physical size on the television.
 function applySize() {
-  const key = resolutionOverride || state?.resolution || "1920x515";
+  const key = resolutionOverride || state?.resolution || "1920x480";
   const geo = sim.geometry();
-  const [w, h] = geo ? [geo.w, geo.h] : state?.tv_mode ? [innerWidth, innerHeight] : key.split("x").map(Number);
+  const mirrored = sim.mirrored(); // the /dev preview showing a simulated panel
+  const [w, h] = geo
+    ? [geo.w, geo.h]
+    : mirrored || (state?.tv_mode ? [innerWidth, innerHeight] : key.split("x").map(Number));
   size = { w, h };
   tall = w / h < TALL_RATIO;
   unit = tall ? (w * PANEL_RATIO) / 100 : h / 100;
@@ -96,11 +107,7 @@ function applySize() {
     stage.style.transform = `translate(${(-w * scale) / 2}px, ${(-h * scale) / 2}px) scale(${scale})`;
   }
   lastClock = "";
-  lastClassic = "";
-  lastClassicMenu = "";
-  for (const el of document.querySelectorAll(".marquee")) el.dataset.key = "";
-  resetScrollers();
-  alternation.key = "";
+  lookKey = ""; // role sizes follow --u
   if (!params.has("preview")) conn.reportDisplay?.(sim.report(stage));
 }
 
@@ -127,27 +134,128 @@ function fitPitch(text, pitch, width = size.w - unit * 12, monoDigits = false) {
   return Math.min(pitch, width / cols);
 }
 
-// ---------- Marquee ----------
+// ---------- The look: typeface, artwork and text size ----------
 
-function setMarquee(container, text) {
-  const track = container.querySelector(".marquee-track");
-  const key = `${text}|${size.w}`;
-  if (container.dataset.key === key) return;
-  container.dataset.key = key;
-  container.classList.remove("scrolling");
-  track.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
-  requestAnimationFrame(() => {
-    const first = track.firstElementChild;
-    const overflow = first.scrollWidth - container.clientWidth;
-    if (overflow <= 2) return;
-    const gap = unit * 14;
-    const distance = first.scrollWidth + gap;
-    track.append(Object.assign(document.createElement("span"), { textContent: text }));
-    const speed = unit * 11; // px per second
-    container.style.setProperty("--distance", `${-distance}px`);
-    container.style.setProperty("--duration", `${distance / speed / 0.82}s`);
-    container.classList.add("scrolling");
-  });
+// From Settings (Artwork, Text size, Typeface). The address can override them for one
+// page, for testing: ?artwork=on|off|start&text_size=large&typeface=dots.
+// Artwork "start" shows it when a track starts and hides it after a while (artworkPhase);
+// menus show artwork unless it is off.
+function currentLook() {
+  const setting = (key) => params.get(key) || state.look?.[key];
+  const artwork = setting("artwork") || "on";
+  const size = TEXT_SIZES[setting("text_size")] ? setting("text_size") : "normal";
+  const typeface = setting("typeface") || "nunito";
+  if (artwork === "start" && look.artwork !== "start") artworkTimer.key = null; // just chosen
+  const art = artwork === "on" || (artwork === "start" && artworkPhase() === "shown");
+  return { face: typeface === "dots" ? "dots" : "text", typeface, artwork, art, size };
+}
+
+const roleSize = (role) => unit * TEXT_SIZES[look.size] * ROLES[role];
+const slotHeight = (role) => roleSize(role) * SLOT;
+
+function applyLook(next) {
+  const key = JSON.stringify([next, unit]);
+  if (key === lookKey) return false;
+  lookKey = key;
+  look = next;
+  // A text typeface other than Nunito (the trial faces in display.css).
+  if (next.face === "text" && next.typeface !== "nunito") document.body.dataset.font = next.typeface;
+  else delete document.body.dataset.font;
+  const root = document.documentElement.style;
+  for (const role of Object.keys(ROLES)) root.setProperty(`--fs-${role}`, `${roleSize(role)}px`);
+  root.setProperty("--slot", String(SLOT));
+  stage.dataset.face = look.face;
+  resetScrollers();
+  lastMenuKey = "";
+  return true;
+}
+
+// ---------- Lines ----------
+
+// Draws a line in its role and colour, as text or dot-matrix, with an optional subtitle
+// after it (smaller and dimmer). Long lines scroll unless `scroll` is false; with `fit`,
+// they shrink instead, to no less than half size (for messages, shown only briefly).
+// A subtitle follows the text, by default smaller and dimmer (subRole, subColor), after a
+// gap; `joined` puts it one space after instead, as the second part of a line.
+function setLine(el, role, color, text, { sub = "", subRole = "tertiary", subColor = "secondary", joined = false, scroll = true, fit = false, mono = false } = {}) {
+  for (const r of Object.keys(ROLES)) el.classList.toggle(r, r === role);
+  el.dataset.color = color;
+  const fontPx = roleSize(role);
+  const key = JSON.stringify([look.face, fontPx, color, text, sub, subRole, subColor, joined, fit, mono, themeId, document.body.dataset.font || ""]);
+  scrollLine(el, key, (span) => {
+    span.style.fontSize = "";
+    if (look.face === "dots") {
+      const pitch = (fontPx * CAP) / DOT_CAP;
+      const fitted = fit ? Math.max(pitch / 2, fitPitch(text.replace(/ {2,}/g, " "), pitch, el.clientWidth)) : pitch;
+      const canvas = document.createElement("canvas");
+      // Dot-matrix spaces are already wide: runs of spaces become one.
+      const dotText = text.replace(/ {2,}/g, " ");
+      // Descenders hang below the line's centre, into the gap, as in the text faces.
+      renderDots(canvas, dotText, { pitch: fitted, color: COLORS[color], scale: pixelScale(), glow: DOT_GLOW[color], monoDigits: mono, descent: 2 });
+      canvas.style.marginBottom = `${-2 * fitted}px`;
+      const parts = [canvas];
+      if (sub) {
+        const subCanvas = document.createElement("canvas");
+        const subPitch = (roleSize(subRole) * CAP) / DOT_CAP;
+        renderDots(subCanvas, sub, { pitch: subPitch, color: COLORS[subColor], scale: pixelScale(), glow: DOT_GLOW[subColor], descent: 2 });
+        subCanvas.style.marginBottom = `${-2 * subPitch}px`;
+        // Joined: as wide as a dot-matrix space (three columns and a one-column gap).
+        subCanvas.style.marginLeft = `${subPitch * (joined ? 4 : 3)}px`;
+        parts.push(subCanvas);
+      }
+      span.replaceChildren(...parts);
+    } else {
+      span.textContent = text;
+      if (sub) {
+        const subSpan = Object.assign(document.createElement("span"), { className: "sub", textContent: joined ? ` ${sub}` : sub });
+        if (joined) subSpan.style.marginLeft = "0";
+        subSpan.style.fontSize = `${roleSize(subRole)}px`;
+        subSpan.style.color = `var(--${subColor})`;
+        span.append(subSpan);
+      }
+      if (fit && span.offsetWidth > el.clientWidth && el.clientWidth) {
+        span.style.fontSize = `${fontPx * Math.max(0.5, el.clientWidth / span.offsetWidth)}px`;
+      }
+    }
+  }, unit, { scroll });
+}
+
+// Which of a column's lines fit its height, and the gap that spreads them over it.
+// Lines with `drop` are left out lowest first while they do not fit; the progress line
+// first loses its times and becomes a thin bar.
+function fitColumn(slots, height) {
+  let shown = slots.filter((s) => s.present);
+  for (const s of shown) s.thin = false;
+  const h = (s) => (s.thin ? unit * THIN_BAR : slotHeight(s.role));
+  const lines = () => shown.reduce((sum, s) => sum + h(s), 0);
+  const fits = () => lines() + unit * MIN_GAP * (shown.length - 1) <= height;
+  for (const s of shown.filter((x) => x.drop).sort((a, b) => a.drop - b.drop)) {
+    if (fits()) break;
+    if (s.progress) s.thin = true;
+    else shown = shown.filter((x) => x !== s);
+  }
+  // A `tight` line (the status line, a heading for the title) keeps the smallest gap to
+  // the next; the others share what is left.
+  const tight = shown.slice(0, -1).filter((s) => s.tight).length;
+  const spread = Math.max(1, shown.length - 1 - tight);
+  const free = (height - lines() - unit * MIN_GAP * tight) / spread;
+  const gap = Math.min(unit * MAX_GAP, Math.max(unit * MIN_GAP, free));
+  return { shown: new Set(shown), gap };
+}
+
+// Sets a band's height and its artwork's size (the band's, but no larger than TALL_ART);
+// returns the height inside its margins.
+function setBand(screen, height) {
+  const band = $(screen).querySelector(".band");
+  band.style.height = `${height}px`;
+  const inner = height - unit * MARGIN * 2;
+  const art = band.querySelector(".art");
+  if (art) {
+    const side = `${Math.min(inner, unit * TALL_ART)}px`;
+    art.style.width = side;
+    art.style.height = side;
+  }
+  return inner;
 }
 
 // ---------- Rendering ----------
@@ -174,9 +282,7 @@ function applyTheme(theme) {
   root.setProperty("--glow-rgb", theme.glow);
   COLORS = { primary: theme.primary, secondary: theme.secondary, muted: theme.muted, track: theme.track };
   lastClock = "";
-  lastClassic = "";
-  lastClassicMenu = "";
-  $("classic-time").dataset.text = "";
+  lastMenuKey = "";
 }
 
 function onState(next) {
@@ -186,90 +292,69 @@ function onState(next) {
   state = next;
   applyTheme(next.theme);
   const simChanged = sim.update(next.simulation);
-  // Choosing the hybrid layout starts it on the artwork, as a new track would.
-  if (sim.layout() !== simLayout) {
-    simLayout = sim.layout();
-    hybrid.key = null;
-  }
+  stage.classList.toggle("outline", Boolean(sim.settings.outline));
   if (firstState || resolutionChanged || simChanged) applySize();
   renderAll();
 }
 
-// The display mode, or the one a simulated layout stands for: menus, overlays and
-// messages follow it, as they follow the display mode.
-function displayMode() {
-  switch (sim.layout()) {
-    case "artwork": return "artwork";
-    case "classic": return "classic";
-    case "hybrid": return hybridPhase() === "art" ? "artwork" : "classic";
-    case "large": return "minimal";
-    default: return state.mode;
-  }
-}
-
 function activeScreen() {
   if (state.standby) return "clock";
-  const mode = displayMode();
-  if (state.view === "menu") return mode === "classic" ? "cmenu" : "menu";
-  if (sim.layout() === "standby") return "clock";
-  if (sim.layout() === "large") return "large";
-  return mode === "classic" ? "classic" : "np";
+  if (state.view === "menu") return "menu";
+  return "np";
 }
 
-// Hybrid layout: artwork and track details when a track starts, then Classic after the
-// chosen time. Only a different track restarts it, not other updates (artwork arriving,
-// elapsed time, pausing).
-const hybrid = { key: null, start: 0, timer: null };
-function hybridPhase() {
+// Artwork "At track start": shown when a track starts (or the setting is chosen), then
+// hidden after the configured time, fading out and back in. Only a different track
+// brings it back, not other updates (artwork arriving, elapsed time, pausing).
+const artworkTimer = { key: null, phase: "shown", timer: null };
+function artworkPhase() {
   const pb = state.playback;
   const t = pb?.track;
   const key = pb?.online ? JSON.stringify([state.room?.id, t.title, t.artist, t.album, t.station, pb.queue_position]) : "offline";
-  const now = performance.now();
-  if (key !== hybrid.key) {
-    hybrid.key = key;
-    hybrid.start = now;
+  if (key !== artworkTimer.key) {
+    artworkTimer.key = key;
+    artworkTimer.phase = "shown";
+    clearTimeout(artworkTimer.timer);
+    artworkTimer.timer = setTimeout(() => {
+      if (look.artwork !== "start") return;
+      fadeThrough(() => (artworkTimer.phase = "hidden"));
+    }, (state.look?.artwork_seconds ?? 10) * 1000);
   }
-  const left = hybrid.start + sim.settings.hybrid_seconds * 1000 - now;
-  clearTimeout(hybrid.timer);
-  if (left <= 0) return "classic";
-  hybrid.timer = setTimeout(() => {
-    stage.classList.add("slow-fade");
+  return artworkTimer.phase;
+}
+
+// Fades the screen out, makes a change, and fades back in.
+function fadeThrough(change) {
+  const screen = $(activeScreen());
+  screen.classList.add("slow", "fading");
+  setTimeout(() => {
+    change();
     renderAll();
-    setTimeout(() => stage.classList.remove("slow-fade"), 1600);
-  }, left + 20);
-  return "art";
+    screen.classList.remove("fading");
+    setTimeout(() => screen.classList.remove("slow"), 750);
+  }, 720);
 }
 
 function renderAll() {
+  applyLook(currentLook());
   const screen = activeScreen();
-  for (const id of ["np", "classic", "menu", "cmenu", "clock", "large"]) $(id).classList.toggle("active", id === screen);
+  for (const id of ["np", "menu", "clock"]) $(id).classList.toggle("active", id === screen);
   $("dimmer").style.opacity = String(1 - (state.brightness ?? 1));
-  if (screen === "np") {
-    renderNowPlaying();
-    renderUpNext();
-  }
-  if (screen === "classic") renderClassic();
+  if (screen === "np") renderNowPlaying();
   if (screen === "menu") renderMenu();
-  if (screen === "cmenu") renderClassicMenu();
   if (screen === "clock") renderClock(true);
-  if (screen === "large") renderLarge();
   renderOverlay();
   tick();
   sim.render({ stage, screen, ...capHeight(screen) });
 }
 
-// The main line's capital height in stage pixels, for the simulation's diagnostics.
-// A dot-matrix capital is seven dots high: six pitches plus a dot.
+// The main line's capital height in stage pixels, for the simulation's diagnostics. Text
+// and dot-matrix capitals are the same height.
 function capHeight(screen) {
-  const dots = (pitch) => pitch * 6.72;
-  const font = (selector) => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize) * 0.705;
   switch (screen) {
-    case "np": return { capHeight: font(".np-title"), capLabel: "title" };
-    case "classic": return { capHeight: dots(unit * CLASSIC_PITCH), capLabel: "title" };
-    case "cmenu": return { capHeight: dots(unit * CLASSIC_PITCH), capLabel: "highlighted item" };
-    case "clock": return { capHeight: dots(lastClockPitch), capLabel: "time" };
-    case "menu": return { capHeight: unit * 15 * 0.705, capLabel: "highlighted item" };
-    case "large": return { capHeight: font(sim.settings.large_alternate ? "#large-single" : "#large-title"), capLabel: "title" };
+    case "np": return { capHeight: roleSize("primary") * CAP, capLabel: "title" };
+    case "menu": return { capHeight: roleSize("primary") * CAP, capLabel: "highlighted item" };
+    case "clock": return { capHeight: lastClockPitch * DOT_CAP, capLabel: "time" };
     default: return {};
   }
 }
@@ -277,10 +362,15 @@ function capHeight(screen) {
 function trackText() {
   const pb = state.playback;
   const room = state.room;
-  if (!room) return { title: "No Sonos rooms found", artist: "Check the speakers are switched on", album: "" };
-  if (!pb || !pb.online) return { title: `${room.name} isn't responding`, artist: "Trying to reconnect", album: "" };
+  if (!room) return { title: "No Sonos speakers found", artist: "Check the speakers are switched on", album: "" };
+  // Rooms are named only when there is more than one speaker.
+  const multi = state.multi_room;
+  if (!pb || !pb.online) return { title: multi ? `${room.name} isn't responding` : "The speaker isn't responding", artist: "Trying to reconnect", album: "" };
   const t = pb.track;
-  if (!t.title && pb.state === "stopped") return { title: "Nothing playing", artist: room.name, album: "Choose some music from the menu" };
+  if (!t.title && pb.state === "stopped") {
+    const hint = "Choose some music from the menu";
+    return multi ? { title: "Nothing playing", artist: room.name, album: hint } : { title: "Nothing playing", artist: hint, album: "" };
+  }
   if (pb.source === "radio") {
     const hasSong = t.title && t.title !== t.station;
     return { title: t.title || t.station, artist: hasSong ? t.artist : "", album: hasSong ? t.station : "" };
@@ -305,281 +395,183 @@ function watchArt(id, onFail) {
 
 function roomLabel() {
   const room = state.room;
-  if (!room) return "";
+  if (!room || !state.multi_room) return "";
   const others = room.group_names.filter((n) => n !== room.name);
   return others.length ? `${room.name} + ${others.length === 1 ? others[0] : others.length}` : room.name;
+}
+
+// The status line: "PLAYING  ·  3 OF 12", "PAUSED  ·  RADIO", and the room when there is
+// more than one speaker.
+// The status line: the track's place in the queue, the source, then the play state, so
+// the parts that change least come first. Sonos reports "transitioning" between tracks
+// and while buffering, shown as Playing so the word does not flicker away.
+const STATE_WORDS = { playing: "Playing", transitioning: "Playing", paused: "Paused", stopped: "Stopped" };
+function statusText(pb) {
+  const parts = [];
+  if (pb?.online) {
+    if (pb.source === "library" && pb.queue_position >= 0 && pb.queue_length > 1) parts.push(`${pb.queue_position + 1} of ${pb.queue_length}`);
+    if (SOURCE_NAMES[pb.source]) parts.push(SOURCE_NAMES[pb.source]);
+    const word = pb.track.title ? STATE_WORDS[pb.state] : "";
+    if (word) parts.push(word);
+  }
+  if (roomLabel()) parts.push(roomLabel());
+  return parts.join("  ·  ").toUpperCase();
 }
 
 function renderNowPlaying() {
   const np = $("np");
   const pb = state.playback;
   const text = trackText();
-  const minimal = displayMode() === "minimal";
-  np.classList.toggle("minimal", minimal);
-  setMarquee(document.querySelector(".np-title"), text.title);
-  setMarquee(document.querySelector(".np-artist"), text.artist || "");
-  setMarquee(document.querySelector(".np-album"), text.album || "");
-
-  const art = artOrEmpty(pb?.online ? pb.track.art_url : "");
+  const art = look.art ? artOrEmpty(pb?.online ? pb.track.art_url : "") : "";
+  np.classList.toggle("without-art", !look.art);
   const img = $("np-art-img");
   if (art) {
     if (img.getAttribute("src") !== art) img.src = art;
-    np.classList.remove("no-art");
+    np.classList.remove("no-art-image");
   } else {
     img.removeAttribute("src");
-    np.classList.add("no-art");
+    np.classList.add("no-art-image");
   }
-  np.classList.toggle("hide-art", minimal && !art);
+  const paused = Boolean(pb?.online) && pb.state !== "playing";
+  np.classList.toggle("paused", paused);
 
-  $("np-room").textContent = roomLabel();
-  const status = pb?.online ? pb.state : "";
-  const source = SOURCE_NAMES[pb?.source] || "";
-  $("np-status").innerHTML = status ? `${ICONS[status] || ""}${source ? `<span>${source}</span>` : ""}` : "";
-  np.classList.toggle("paused", status === "paused" || status === "stopped");
-  const showProgress = pb?.online && pb.track.duration > 0;
-  $("np-progress").classList.toggle("hidden", !showProgress);
+  const status = statusText(pb);
+  const slots = [
+    { el: $("np-status"), role: "label", present: Boolean(status), drop: 2, tight: true },
+    { el: $("np-title"), role: "primary", present: true },
+    { el: $("np-artist"), role: "secondary", present: Boolean(text.artist || text.album) },
+    { el: $("np-progress"), role: "label", present: Boolean(pb?.online && pb.track.duration > 0), drop: 3, progress: true },
+  ];
+  const bandHeight = unit * ((tall ? TALL_BAND : BAND) + MARGIN * 2);
+  const height = setBand("np", Math.min(size.h, bandHeight));
+  $("np-column").style.height = tall ? `${height}px` : "";
+  const { shown, gap } = fitColumn(slots, height);
+  for (const s of slots) s.el.style.display = shown.has(s) ? "" : "none";
+  $("np-progress").classList.toggle("thin", slots[3].thin);
+  const columnGap = tall ? unit * MIN_GAP * 2 : gap;
+  $("np-column").style.gap = `${columnGap}px`;
+  // The status line sits closer to the title (its box's own negative margin, display.css,
+  // plus the difference from the column's gap).
+  const statusEl = $("np-status");
+  statusEl.style.marginBottom = tall ? "" : `calc(var(--fs-label) * -0.15 + ${unit * MIN_GAP - columnGap}px)`;
+  renderUpNext(height, slots.filter((s) => shown.has(s)), columnGap);
+
+  // The status line and times are small, so they use the brighter secondary colour:
+  // the muted one cannot be read across a room.
+  setLine($("np-status"), "label", "secondary", status, { scroll: false });
+  setLine($("np-title"), "primary", paused ? "secondary" : "primary", text.title);
+  // The artist and album share a line, so the album stays at the larger text sizes;
+  // the album is dimmer, after a dot.
+  const [first, second] = text.artist ? [text.artist, text.album] : [text.album, ""];
+  setLine($("np-artist"), "secondary", "secondary", first || "", {
+    sub: second ? `· ${second}` : "",
+    subRole: "secondary",
+    subColor: "muted",
+    joined: true,
+  });
 }
 
-function renderUpNext() {
-  const items = tall && state.mode === "artwork" ? state.up_next || [] : [];
+// On a television: "Up next" and as many of the next tracks (up to three, from the
+// controller; none with shuffle) as fit the height left over. Each shows its artist only
+// when it differs from the current track's, as on a compilation.
+function renderUpNext(height, shown, gap) {
+  const block = $("np-next");
+  const items = tall ? state.up_next || [] : [];
+  const used = shown.reduce((sum, s) => sum + (s.thin ? unit * THIN_BAR : slotHeight(s.role)), 0) + gap * shown.length;
+  const rowHeight = slotHeight("tertiary");
+  const count = Math.min(items.length, Math.floor((height - used - slotHeight("label")) / rowHeight));
+  block.style.display = count > 0 ? "" : "none";
+  $("np").classList.toggle("with-next", count > 0);
+  if (count <= 0) return;
+  setLine($("np-next-label"), "label", "secondary", "UP NEXT", { scroll: false });
   const artist = state.playback?.track.artist || "";
-  $("np-next").classList.toggle("active", items.length > 0);
-  const key = JSON.stringify([items, artist]);
-  const list = $("np-next-list");
-  if (list.dataset.key === key) return;
-  list.dataset.key = key;
-  list.replaceChildren(
-    ...items.map((item) => {
-      const row = Object.assign(document.createElement("div"), { className: "np-next-row" });
-      row.append(Object.assign(document.createElement("span"), { className: "np-next-title", textContent: item.title }));
-      // The artist is shown only when it differs from the current track's, as on a compilation.
-      if (item.subtitle && item.subtitle !== artist) row.append(Object.assign(document.createElement("span"), { className: "np-next-sub", textContent: item.subtitle }));
-      return row;
-    }),
-  );
+  const rows = $("np-next-rows");
+  const key = JSON.stringify([items.slice(0, count), artist, lookKey, themeId]);
+  if (rows.dataset.key === key) return;
+  rows.dataset.key = key;
+  const lines = items.slice(0, count).map(() => Object.assign(document.createElement("div"), { className: "line" }));
+  rows.replaceChildren(...lines);
+  items.slice(0, count).forEach((item, i) => {
+    const sub = item.subtitle && item.subtitle !== artist ? item.subtitle : "";
+    setLine(lines[i], "tertiary", "secondary", item.title, { sub, scroll: false });
+  });
 }
 
-// The original's status line: "NOW PLAYING (4 OF 13)", "PAUSED", or the room when idle.
-function classicStatus(pb) {
-  if (!pb?.online) return roomLabel().toUpperCase();
-  const label = { playing: "NOW PLAYING", paused: "PAUSED" }[pb.state];
-  if (!label) return roomLabel().toUpperCase();
-  const count = pb.source === "library" && pb.queue_position >= 0 && pb.queue_length > 1
-    ? ` (${pb.queue_position + 1} OF ${pb.queue_length})` : "";
-  const source = SOURCE_NAMES[pb.source] && pb.source !== "library" ? ` - ${SOURCE_NAMES[pb.source].toUpperCase()}` : "";
-  return label + count + source;
-}
-
-function renderClassic() {
-  const pb = state.playback;
-  const text = trackText();
-  const line1 = classicStatus(pb);
-  const position = pb?.online && pb.source === "library" && pb.queue_position >= 0 ? `${pb.queue_position + 1}. ` : "";
-  const title = position + (text.title || "");
-  const line3 = [text.artist, text.album].filter(Boolean).join(" - ");
-  const upNext = tall ? state.up_next || [] : [];
-  const key = JSON.stringify([line1, title, line3, size, upNext, themeId]);
-  const timed = pb?.online && pb.track.duration > 0;
-  $("classic").classList.toggle("no-progress", !timed);
-  // Untimed (radio): no time or progress box, so the status line has the whole width.
-  $("classic-time").style.display = timed ? "" : "none";
-  if (key === lastClassic) return;
-  lastClassic = key;
-  const ps = pixelScale();
-  renderDots($("classic-line1"), line1, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 });
-  // Our panel is taller than the original's, so the artist and album get a line of their own.
-  const subPitch = tall ? CLASSIC_LIST : CLASSIC_SUB;
-  renderDots($("classic-line3"), line3, { pitch: unit * subPitch, color: COLORS.secondary, scale: ps, glow: 0.4 });
-  renderClassicQueue(pb, upNext, ps);
-
-  const scroller = $("classic-scroll");
-  scroller.querySelectorAll("canvas:not(#classic-line2)").forEach((c) => c.remove());
-  const main = $("classic-line2");
-  const pitch = unit * CLASSIC_PITCH;
-  const { width } = renderDots(main, title, { pitch, color: COLORS.primary, scale: ps });
-  loopIfLong(scroller, main, width, pitch, size.w - unit * 12);
-}
-
-// On a television, Classic Now Playing is laid out like a Classic menu, so moving
-// between them is seamless: the title sits where a menu's highlighted item does, with
-// empty rows above and the next tracks dimmed below, numbered as in the queue.
-function renderClassicQueue(pb, upNext, ps) {
-  const [above, below] = CLASSIC_MENU_ROWS;
-  const row = (text) => {
-    const canvas = document.createElement("canvas");
-    renderDots(canvas, text, { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
-    return canvas;
-  };
-  if (!tall) {
-    $("classic-above").replaceChildren();
-    $("classic-next").replaceChildren();
-    return;
-  }
-  $("classic-above").replaceChildren(...Array.from({ length: above }, () => row("")));
-  const first = (pb?.queue_position ?? 0) + 2;
-  const next = Array.from({ length: below }, (_, i) => (upNext[i] ? row(`${first + i}. ${upNext[i].title}`) : row("")));
-  $("classic-next").replaceChildren(...next);
-}
-
-// Dot-matrix text too wide for its line scrolls round, as on the original: a copy is
-// placed after it and the pair slides left on a loop.
-function loopIfLong(scroller, canvas, width, pitch, clipWidth) {
-  scroller.classList.remove("scrolling");
-  if (width <= clipWidth) return;
-  const copy = document.createElement("canvas");
-  copy.width = canvas.width;
-  copy.height = canvas.height;
-  copy.style.cssText = canvas.style.cssText + `;margin-left:${pitch * 3}px`;
-  copy.getContext("2d").drawImage(canvas, 0, 0);
-  scroller.append(copy);
-  const distance = width + pitch * 3;
-  scroller.style.setProperty("--distance", `${-distance}px`);
-  scroller.style.setProperty("--duration", `${distance / (pitch * 2.6)}s`); // about 2.6 dot columns a second
-  scroller.classList.add("scrolling");
-}
-
-// Classic menus. The strip panel shows what the original did: the breadcrumb and
-// position small, the highlighted item large with an arrow if it opens, and its
-// subtitle beneath. A television shows a list, the highlighted item large among dimmer
-// neighbours, which stay in fixed rows so the list does not jump.
-let lastClassicMenu = "";
-function renderClassicMenu() {
-  const menu = state.menu;
-  if (!menu) return;
-  const key = JSON.stringify([menu.breadcrumb, menu.cursor, menu.total, menu.items, size, tall, themeId]);
-  if (key === lastClassicMenu) return;
-  lastClassicMenu = key;
-  const ps = pixelScale();
-  const small = { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 };
-  renderDots($("cmenu-crumb"), menu.breadcrumb.join(" / ").toUpperCase(), small);
-  renderDots($("cmenu-pos"), menu.total > 1 ? `${menu.cursor + 1} OF ${menu.total}` : "", small);
-
-  const byIndex = new Map(menu.items.map((item) => [item.index, item]));
-  const rows = [];
-  const selectedRows = (item) => {
-    const row = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-selected" });
-    const clip = Object.assign(document.createElement("div"), { className: "classic-clip" });
-    const scroller = Object.assign(document.createElement("div"), { className: "classic-scroll" });
-    const canvas = document.createElement("canvas");
-    scroller.append(canvas);
-    clip.append(scroller);
-    row.append(clip);
-    const pitch = unit * CLASSIC_PITCH;
-    const { width } = renderDots(canvas, item?.title ?? "", { pitch, color: COLORS.primary, scale: ps });
-    let arrowWidth = 0;
-    // A setting's value sits at the end of its own line, so it does not read as an item.
-    if (item?.kind === "setting" && item.subtitle) {
-      const value = document.createElement("canvas");
-      arrowWidth = renderDots(value, item.subtitle, { pitch: unit * CLASSIC_SUB, color: COLORS.secondary, scale: ps, glow: 0.4 }).width;
-      row.append(value);
-    } else if (item?.browsable) {
-      const arrow = document.createElement("canvas");
-      arrowWidth = renderDots(arrow, ">", { pitch, color: COLORS.secondary, scale: ps, glow: 0.4 }).width;
-      row.append(arrow);
-    }
-    rows.push(row);
-    // Long names scroll once laid out, when the line's width is known.
-    requestAnimationFrame(() => loopIfLong(scroller, canvas, width, pitch, clip.clientWidth || size.w - unit * 12 - arrowWidth));
-    if (item?.subtitle && item.kind !== "setting") {
-      const sub = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-sub" });
-      const subCanvas = document.createElement("canvas");
-      // On a television the subtitle matches the list rows, so the rows keep their places.
-      const subPitch = tall ? CLASSIC_LIST : CLASSIC_SUB;
-      renderDots(subCanvas, item.subtitle, { pitch: unit * subPitch, color: COLORS.secondary, scale: ps, glow: 0.4 });
-      sub.append(subCanvas);
-      rows.push(sub);
-    }
-  };
-  const plainRow = (item) => {
-    const row = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-other" });
-    const canvas = document.createElement("canvas");
-    // An empty row still has a line's height, keeping the highlighted row in place.
-    renderDots(canvas, item?.title ?? "", { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
-    row.append(canvas);
-    if (item?.kind === "setting" && item.subtitle) {
-      const value = document.createElement("canvas");
-      renderDots(value, item.subtitle, { pitch: unit * CLASSIC_LIST, color: COLORS.muted, scale: ps, glow: 0 });
-      row.append(value);
-    }
-    rows.push(row);
-  };
-  if (tall) {
-    const [above, below] = CLASSIC_MENU_ROWS;
-    for (let i = menu.cursor - above; i < menu.cursor; i++) plainRow(byIndex.get(i));
-    selectedRows(byIndex.get(menu.cursor));
-    // In lists where some items have a line beneath them (an album's artist), the others
-    // get an empty one, so the rows below keep their places as the highlight moves.
-    const hasSub = (item) => item?.subtitle && item.kind !== "setting";
-    if (menu.items.some(hasSub) && !hasSub(byIndex.get(menu.cursor))) plainRow(null);
-    for (let i = menu.cursor + 1; i <= menu.cursor + below; i++) plainRow(byIndex.get(i));
-  } else {
-    selectedRows(byIndex.get(menu.cursor));
-    // Always a line beneath, as on Now Playing, so the two are the same height.
-    const current = byIndex.get(menu.cursor);
-    if (!current?.subtitle || current.kind === "setting") {
-      const sub = Object.assign(document.createElement("div"), { className: "cmenu-row cmenu-sub" });
-      const empty = document.createElement("canvas");
-      renderDots(empty, "", { pitch: unit * CLASSIC_SUB, color: COLORS.secondary, scale: ps });
-      sub.append(empty);
-      rows.push(sub);
-    }
-  }
-  $("cmenu-rows").replaceChildren(...rows);
-}
-
+// Menus: a header line (where you are, and the position), then the highlighted item
+// among dimmer neighbours. Rows keep their places, with empty ones at the ends of the
+// list, so only the content moves. As many neighbours as the height allows.
 function renderMenu() {
   const menu = state.menu;
   if (!menu) return;
-  $("menu-crumb").textContent = menu.breadcrumb.join("  /  ");
-  $("menu-pos").textContent = menu.total > 1 ? `${menu.cursor + 1} of ${menu.total}` : "";
-
   const byIndex = new Map(menu.items.map((item) => [item.index, item]));
   const selected = byIndex.get(menu.cursor);
-  const withArt = menu.items.some((item) => item.art_url);
+  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url);
   const menuEl = $("menu");
-  menuEl.classList.toggle("no-art", !withArt);
-  menuEl.classList.toggle("minimal", displayMode() === "minimal");
+  menuEl.classList.toggle("without-art", !withArt);
   const img = $("menu-art-img");
-  const selectedArt = artOrEmpty(selected?.art_url);
-  if (withArt && selectedArt) {
+  const selectedArt = withArt ? artOrEmpty(selected?.art_url) : "";
+  if (selectedArt) {
     if (img.getAttribute("src") !== selectedArt) img.src = selectedArt;
-    img.style.visibility = "visible";
+    menuEl.classList.remove("no-art-image");
   } else {
     img.removeAttribute("src");
-    img.style.visibility = "hidden";
+    menuEl.classList.add("no-art-image");
   }
 
-  const key = JSON.stringify([menu.container_id, menu.depth, menu.cursor, menu.items, tall]);
+  const height = setBand("menu", size.h);
+  const column = menuEl.querySelector(".column");
+  column.style.height = `${height}px`;
+  const dots = look.face === "dots";
+  const crumb = menu.breadcrumb.join(dots ? " / " : "  /  ").toUpperCase();
+  setLine($("menu-crumb"), "label", "secondary", crumb, { scroll: false });
+  setLine($("menu-pos"), "label", "secondary", menu.total > 1 ? `${menu.cursor + 1} OF ${menu.total}` : "", { scroll: false });
+
+  const selectedHeight = slotHeight("primary");
+  const rowHeight = slotHeight("tertiary") + unit * MIN_GAP;
+  const space = height - slotHeight("label") - unit * MIN_GAP;
+  const neighbours = Math.max(0, Math.floor((space - selectedHeight) / rowHeight));
+  const above = Math.floor(neighbours / 2);
+  const below = neighbours - above;
+  const list = $("menu-list");
+  list.style.height = `${selectedHeight + neighbours * rowHeight}px`;
+
+  const key = JSON.stringify([menu.container_id, menu.depth, menu.cursor, menu.items, neighbours, lookKey, themeId]);
   if (key === lastMenuKey) return;
   const previous = lastMenuKey ? JSON.parse(lastMenuKey) : null;
   lastMenuKey = key;
 
-  const rows = document.createElement("div");
-  rows.className = "menu-rows";
-  const [above, below] = MENU_ROWS[tall ? "tall" : "strip"];
+  const rows = Object.assign(document.createElement("div"), { className: "menu-rows" });
+  const fills = [];
   for (let i = menu.cursor - above; i <= menu.cursor + below; i++) {
     const item = byIndex.get(i);
-    const row = document.createElement("div");
-    row.className = "menu-row";
-    if (item) {
-      if (i === menu.cursor) row.classList.add("selected");
-      if (item.kind === "note") row.classList.add("note");
-      const title = Object.assign(document.createElement("span"), { className: "menu-title", textContent: item.title });
-      row.append(title);
-      if (item.subtitle) row.append(Object.assign(document.createElement("span"), { className: "menu-sub", textContent: item.subtitle }));
-      if (i === menu.cursor && item.browsable) row.append(Object.assign(document.createElement("span"), { className: "menu-more", textContent: "›" }));
-    }
+    const isSelected = i === menu.cursor;
+    const row = Object.assign(document.createElement("div"), { className: "menu-row" });
+    row.style.height = `${isSelected ? selectedHeight : rowHeight}px`;
     rows.append(row);
+    if (!item) continue;
+    row.classList.toggle("selected", isSelected);
+    row.classList.toggle("note", item.kind === "note");
+    const name = Object.assign(document.createElement("div"), { className: "line" });
+    row.append(name);
+    // A setting's value, or an arrow on an item that opens, sits at the end of the row.
+    const setting = item.kind === "setting" && item.subtitle;
+    const endText = setting ? item.subtitle : isSelected && item.browsable ? (dots ? ">" : "›") : "";
+    const end = endText ? row.appendChild(Object.assign(document.createElement("div"), { className: "line end" })) : null;
+    fills.push(() => {
+      if (end) setLine(end, isSelected ? "secondary" : "tertiary", isSelected ? "secondary" : "muted", endText, { scroll: false });
+      if (isSelected) setLine(name, "primary", "primary", item.title, { sub: setting ? "" : item.subtitle || "" });
+      else setLine(name, "tertiary", "muted", item.title, { scroll: false });
+    });
   }
-  const list = $("menu-list");
   list.replaceChildren(rows);
+  for (const fill of fills) fill(); // once in place, so widths are known
 
   // Slide one row when moving within the same list.
   if (previous && previous[0] === menu.container_id && previous[1] === menu.depth) {
     const delta = menu.cursor - previous[2];
     if (Math.abs(delta) === 1) {
       rows.style.transition = "none";
-      rows.style.transform = `translateY(${delta * unit * 15}px)`;
+      rows.style.transform = `translateY(${delta * rowHeight}px)`;
       rows.getBoundingClientRect();
       rows.style.transition = "";
       rows.style.transform = "translateY(0)";
@@ -619,10 +611,13 @@ function renderClock(force = false) {
   dateCanvas.style.display = showDate ? "block" : "none";
   if (showDate) {
     const datePitch = fitPitch(date, unit * 2.4 * (tall ? 1.3 : 1));
-    renderDots(dateCanvas, date, { pitch: datePitch, color: COLORS.muted, scale: ps, glow: 0.3 });
+    renderDots(dateCanvas, date, { pitch: datePitch, color: COLORS.muted, scale: ps, glow: 0.3, descent: 2 });
+    dateCanvas.style.marginBottom = `${-2 * datePitch}px`;
   }
 }
 
+// Volume: "Volume 24" above a bar, segments as text or a dot-matrix bar as the original
+// drew it. Messages: one line, shrunk if it would not fit.
 function renderOverlay() {
   const ov = state.overlay;
   const el = $("overlay");
@@ -632,104 +627,36 @@ function renderOverlay() {
     el.classList.remove("active");
     return;
   }
-  const classic = displayMode() === "classic";
-  el.className = `overlay active ${ov.kind}${classic ? " classic" : ""}`;
-  if (classic) {
-    renderClassicOverlay(ov);
-  } else if (ov.kind === "volume") {
-    el.classList.toggle("muted", ov.muted);
-    $("ov-number").textContent = ov.muted ? "Muted" : String(ov.volume);
-    const segments = 25;
-    const lit = Math.round((ov.volume / 100) * segments);
-    const limit = ov.maximum ? Math.round((ov.maximum / 100) * segments) : segments;
-    const parts = [];
-    for (let i = 0; i < segments; i++) parts.push(`<i class="${i < lit ? "on" : i >= limit ? "limit" : ""}"></i>`);
-    $("ov-segments").innerHTML = parts.join("");
-    $("ov-note").textContent = ov.at_limit ? "Limit" : "";
+  el.className = `overlay active ${ov.kind}`;
+  setBand("overlay", Math.min(size.h, unit * BAND));
+  const line = $("ov-line");
+  if (ov.kind === "volume") {
+    el.classList.toggle("muted", Boolean(ov.muted));
+    const label = ov.muted ? "Volume  ·  muted" : ov.at_limit ? "Volume  ·  limit" : "Volume";
+    setLine(line, "secondary", "secondary", label, { scroll: false });
+    // Room for the most digits the level can have (up to the limit), so the bar keeps its
+    // length as the level changes; the number sits at the right.
+    const digits = String(Math.max(ov.volume, ov.maximum || 100)).length;
+    const pitch = (roleSize("secondary") * CAP) / DOT_CAP;
+    $("ov-level").style.minWidth = look.face === "dots" ? `${digits * 6 * pitch + Math.ceil(pitch * 0.6) * 2}px` : `${digits}ch`;
+    setLine($("ov-level"), "secondary", ov.muted ? "muted" : "primary", String(ov.volume), { scroll: false, mono: true });
+    renderVolumeBar(ov);
   } else {
-    $("ov-message").textContent = ov.text;
+    setLine(line, "primary", "primary", ov.text ?? "", { scroll: false, fit: true });
   }
   overlayTimer = setTimeout(() => el.classList.remove("active"), remaining);
 }
 
-// Classic mode overlays in dot-matrix: volume as the original showed it, a small label
-// and value above a bar; messages as one large line, smaller if they would not fit.
-function renderClassicOverlay(ov) {
-  const ps = pixelScale();
-  const width = $("ov-dots").clientWidth - unit * 12 || size.w - unit * 12; // inside its padding
-  const small = { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: ps, glow: 0.4 };
-  const main = $("ov-dots-main");
-  if (ov.kind === "volume") {
-    // One line, "VOLUME 24", as large as the bar beneath it; then the bar.
-    const value = ov.muted ? "VOLUME - MUTED" : ov.at_limit ? `VOLUME ${ov.volume} - LIMIT` : `VOLUME ${ov.volume}`;
-    const heading = unit * CLASSIC_PITCH * 0.8;
-    renderDots($("ov-dots-label"), value, { pitch: heading, color: COLORS.primary, scale: ps, glow: 0.5, monoDigits: true });
-    renderDots($("ov-dots-value"), "", small);
-    // The bar spans the line: one column for each step of volume it can show.
-    const pitch = unit * CLASSIC_PITCH * 0.7;
-    const count = Math.floor(width / pitch - 1.2);
-    renderBar(main, {
-      count,
-      lit: ov.muted ? 0 : Math.round((ov.volume / 100) * count),
-      limit: ov.maximum ? Math.round((ov.maximum / 100) * count) : count,
-      pitch,
-      color: COLORS.primary,
-      dim: COLORS.muted,
-      faint: COLORS.track,
-      scale: ps,
-    });
-  } else {
-    renderDots($("ov-dots-label"), "", small);
-    renderDots($("ov-dots-value"), "", small);
-    const text = ov.text ?? "";
-    const pitch = Math.max(unit * CLASSIC_SMALL, fitPitch(text, unit * CLASSIC_PITCH, width));
-    renderDots(main, text, { pitch, color: COLORS.primary, scale: ps });
+function renderVolumeBar(ov) {
+  const fraction = ov.muted ? 0 : ov.volume / 100;
+  const limit = ov.maximum ? Math.min(1, ov.maximum / 100) : 1;
+  $("ov-fill").style.transform = `scaleX(${fraction})`;
+  // The shaded part past the limit, as a share of the inside of the bar.
+  $("ov-limit").style.left = `calc(var(--bar-step) * 1.5 + (100% - var(--bar-step) * 3) * ${limit})`;
+  $("ov-limit").style.display = limit < 1 ? "" : "none";
+  if (look.face === "dots") {
+    drawDotBar($("ov-dots"), fraction, roleSize("secondary"), { limit, color: ov.muted ? "muted" : "primary" });
   }
-}
-
-// Large text: the title and artist on two lines, or, with "alternate" chosen, one line
-// at the largest size showing each in turn. Long lines scroll; type never shrinks.
-const alternation = { key: "", index: 0, timer: null };
-function renderLarge() {
-  const text = trackText();
-  const pb = state.playback;
-  const large = $("large");
-  const alternate = Boolean(sim.settings.large_alternate);
-  large.classList.toggle("alternate", alternate);
-  large.classList.toggle("paused", pb?.state !== "playing");
-  $("large-progress").classList.toggle("hidden", !(pb?.online && pb.track.duration > 0));
-  const second = text.artist || text.album || "";
-  if (!alternate) {
-    clearTimeout(alternation.timer);
-    alternation.key = "";
-    scrollText($("large-title"), text.title, unit);
-    scrollText($("large-artist"), second, unit);
-    return;
-  }
-  const lines = [text.title, second].filter(Boolean);
-  const key = JSON.stringify(lines);
-  if (key === alternation.key) return;
-  alternation.key = key;
-  alternation.index = 0;
-  showAlternate(lines);
-}
-
-function showAlternate(lines) {
-  clearTimeout(alternation.timer);
-  const line = $("large-single");
-  const index = alternation.index % lines.length;
-  line.classList.toggle("artist", index === 1);
-  const cycle = scrollText(line, lines[index], unit);
-  if (lines.length < 2) return;
-  // Each line stays for one full scroll, or six seconds if it fits.
-  alternation.timer = setTimeout(() => {
-    line.classList.add("fade");
-    alternation.timer = setTimeout(() => {
-      alternation.index++;
-      line.classList.remove("fade");
-      showAlternate(lines);
-    }, 500);
-  }, Math.max(6000, cycle - 400));
 }
 
 // ---------- Live progress ----------
@@ -746,29 +673,70 @@ function tick() {
   const pb = state.playback;
   const screen = activeScreen();
   if (screen === "clock") renderClock();
-  if (!pb || !pb.online || !pb.track.duration) return;
+  if (screen !== "np" || !pb || !pb.online || !pb.track.duration) return;
   const elapsed = elapsedNow(pb);
   const fraction = Math.max(0, Math.min(1, elapsed / pb.track.duration));
-  if (screen === "np") {
-    $("np-bar-fill").style.transform = `scaleX(${fraction})`;
-    $("np-elapsed").textContent = formatTime(elapsed);
-    $("np-remaining").textContent = `-${formatTime(pb.track.duration - elapsed)}`;
-  } else if (screen === "large") {
-    $("large-bar-fill").style.transform = `scaleX(${fraction})`;
-  } else if (screen === "classic") {
-    $("classic-progress-fill").style.setProperty("--progress", `${fraction * 100}%`);
-    const t = `-${formatTime(Math.max(0, pb.track.duration - elapsed))}`;
-    const canvas = $("classic-time");
-    if (canvas.dataset.text !== t + size.h) {
-      canvas.dataset.text = t + size.h;
-      renderDots(canvas, t, { pitch: unit * CLASSIC_SMALL, color: COLORS.secondary, scale: pixelScale(), glow: 0.4, monoDigits: true });
+  $("np-bar-fill").style.transform = `scaleX(${fraction})`;
+  if ($("np-progress").classList.contains("thin")) return;
+  if (look.face === "dots") drawDotBar($("np-bar-dots"), fraction, roleSize("label"));
+  setLine($("np-elapsed"), "label", "secondary", formatTime(elapsed), { scroll: false, mono: true });
+  setLine($("np-remaining"), "label", "secondary", `-${formatTime(Math.max(0, pb.track.duration - elapsed))}`, { scroll: false, mono: true });
+}
+
+// A bar in dots, as the original Squeezebox drew it, for a line of the given size (at
+// its pitch): the outline's top and bottom rows and end columns, and the bar on the middle
+// three rows. Past `limit` (a share of the inside) the middle rows show faintly. Redrawn
+// only when a column changes or the size does.
+function drawDotBar(canvas, fraction, fontPx, { limit = 1, color = "primary" } = {}) {
+  const width = canvas.parentElement.clientWidth;
+  const pitch = (fontPx * CAP) / DOT_CAP;
+  const pad = Math.ceil(pitch * 0.6);
+  const count = Math.max(6, Math.floor((width - pad * 2) / pitch));
+  const inner = count - 4;
+  const lit = Math.round(inner * fraction);
+  const allowed = Math.round(inner * limit);
+  const key = JSON.stringify([width, pitch, lit, allowed, color, themeId]);
+  if (canvas.dataset.key === key) return;
+  canvas.dataset.key = key;
+  const scale = pixelScale();
+  const w = Math.ceil(count * pitch + pad * 2);
+  const h = Math.ceil(7 * pitch + pad * 2);
+  canvas.width = Math.ceil(w * scale);
+  canvas.height = Math.ceil(h * scale);
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const radius = pitch * 0.36;
+  const draw = (fill, glow, cells) => {
+    ctx.beginPath();
+    ctx.fillStyle = fill;
+    ctx.shadowColor = fill;
+    ctx.shadowBlur = pitch * glow;
+    for (const [x, y] of cells) {
+      const cx = pad + x * pitch + pitch / 2;
+      const cy = pad + y * pitch + pitch / 2;
+      ctx.moveTo(cx + radius, cy);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     }
-  }
+    ctx.fill();
+  };
+  const outline = [];
+  for (let x = 0; x < count; x++) outline.push([x, 0], [x, 6]);
+  for (let y = 1; y < 6; y++) outline.push([0, y], [count - 1, y]);
+  draw(COLORS.secondary, DOT_GLOW.secondary, outline);
+  const beyond = [];
+  for (let x = 2 + allowed; x < 2 + inner; x++) beyond.push([x, 3]);
+  if (beyond.length) draw(COLORS.track, 0, beyond);
+  const bar = [];
+  for (let x = 2; x < 2 + lit; x++) bar.push([x, 2], [x, 3], [x, 4]);
+  draw(COLORS[color], DOT_GLOW[color], bar);
 }
 
 setInterval(tick, 250);
 document.fonts.ready.then(() => {
-  for (const el of document.querySelectorAll(".marquee")) el.dataset.key = "";
   resetScrollers();
+  lastMenuKey = "";
   if (state) renderAll();
 });

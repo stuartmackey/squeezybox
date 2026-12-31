@@ -35,7 +35,7 @@ def test_state_and_keymap(client):
 def test_action(client):
     response = client.post("/api/action", json={"action": "display_mode"})
     assert response.status_code == 200
-    assert client.get("/api/state").json()["mode"] == "classic"
+    assert client.get("/api/state").json()["look"]["typeface"] == "dots"
 
 
 def test_failed_action_returns_422(client):

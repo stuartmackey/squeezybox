@@ -121,6 +121,27 @@ async def test_rooms_menu_highlights_selected_room(controller):
     assert controller.navigator.current.selected.ref["room_id"] == LIVING
 
 
+async def test_rooms_hidden_with_one_speaker(controller, backend):
+    await press(controller, "home")
+    titles = [i.title for i in controller.navigator.current.items]
+    assert "Rooms" in titles and controller.snapshot()["multi_room"] is True
+    everything = backend.rooms
+
+    async def only_living_room():
+        return [r for r in await everything() if r.id == LIVING]
+
+    backend.rooms = only_living_room
+    await controller.refresh_rooms()
+    assert controller.snapshot()["multi_room"] is False
+    assert "Rooms" not in [i.title for i in controller.navigator.current.items]
+    await press(controller, "rooms")
+    assert controller.navigator.current.container_id == "menu:home"
+    # A second speaker brings Rooms back.
+    backend.rooms = everything
+    await controller.refresh_rooms()
+    assert "Rooms" in [i.title for i in controller.navigator.current.items]
+
+
 async def test_room_chosen_from_preferred_name(config, backend, clock, noon):
     config.sonos.preferred_room = "study"
     controller = Controller(config, backend, Store(config.state_path), clock=clock, wall=noon)
@@ -211,11 +232,36 @@ async def test_inactivity_returns_to_now_playing(controller, clock, config):
     assert controller.view == "now_playing"
 
 
-async def test_display_mode_cycles_and_persists(controller, config):
-    modes = [(await press(controller, "display_mode"))["message"] for _ in range(3)]
-    assert modes == ["classic", "minimal", "artwork"]
-    await press(controller, "display_mode")
-    assert Store(config.state_path).state.display_mode == "classic"
+async def test_display_button_switches_dot_matrix_and_persists(controller, config):
+    await controller.dispatch("set_typeface", {"value": "inter"})
+    faces = [(await press(controller, "display_mode"))["message"] for _ in range(3)]
+    assert faces == ["Dot-matrix", "Inter", "Dot-matrix"]  # back to the face last used
+    assert Store(config.state_path).state.typeface == "dots"
+
+
+async def test_text_size_button_cycles(controller):
+    sizes = [(await press(controller, "text_size"))["message"] for _ in range(4)]
+    assert sizes == ["Large", "Extra large", "Small", "Normal"]
+    assert controller.snapshot()["look"]["text_size"] == "normal"
+
+
+async def test_look_settings_validate(controller, config):
+    assert (await controller.dispatch("set_artwork", {"value": "start"}))["ok"]
+    assert (await controller.dispatch("set_text_size", {"value": "xlarge"}))["ok"]
+    bad = (("set_artwork", "maybe"), ("set_text_size", "huge"), ("set_typeface", "comic"))
+    for action, value in bad:
+        assert not (await controller.dispatch(action, {"value": value}))["ok"]
+    look = controller.snapshot()["look"]
+    assert (look["artwork"], look["text_size"], look["typeface"]) == ("start", "xlarge", "nunito")
+    assert Store(config.state_path).state.artwork == "start"
+
+
+def test_old_display_mode_carried_over(config, backend, clock):
+    store = Store(config.state_path)
+    store.update(display_mode="classic")
+    controller = Controller(config, backend, store, clock=clock)
+    assert (controller.look("typeface"), controller.look("artwork")) == ("dots", "off")
+    assert Store(config.state_path).state.display_mode == ""
 
 
 async def test_settings_menu_changes_values(controller):
@@ -224,9 +270,14 @@ async def test_settings_menu_changes_values(controller):
         await press(controller, "down")
     await press(controller, "into")  # Settings
     assert controller.navigator.current.title == "Settings"
-    await press(controller, "play")  # Display: cycles mode
-    assert controller.mode == "classic"
-    assert controller.navigator.current.selected.subtitle == "Classic"
+    assert [i.title for i in controller.navigator.current.items[:3]] == [
+        "Artwork",
+        "Text size",
+        "Typeface",
+    ]
+    await press(controller, "play")  # Artwork: on, off, at track start
+    assert controller.look("artwork") == "off"
+    assert controller.navigator.current.selected.subtitle == "Off"
 
 
 async def test_queue_menu_jumps_to_track(controller):
@@ -239,7 +290,7 @@ async def test_snapshot_is_complete(controller):
     snap = controller.snapshot()
     for key in (
         "view",
-        "mode",
+        "look",
         "standby",
         "brightness",
         "clock",
@@ -412,20 +463,39 @@ async def test_simulation_off_by_default(controller):
     sim = controller.snapshot()["simulation"]
     assert sim["enabled"] is False
     assert sim["profiles"]["small"]["resolution"] == [1920, 480]
-    assert sim["layouts"]["large"] == "Large text"
+    assert "layout" not in sim and "font" not in sim
 
 
 async def test_simulation_settings_validate_and_persist(controller, config):
     result = await controller.dispatch(
-        "set_simulation", {"enabled": True, "profile": "medium", "layout": "hybrid"}
+        "set_simulation", {"enabled": True, "profile": "small", "enclosure": True}
     )
     assert result["ok"]
     stored = Store(config.state_path).state.simulation
-    assert (stored["enabled"], stored["profile"], stored["layout"]) == (True, "medium", "hybrid")
-    for bad in ({"profile": "huge"}, {"layout": "fancy"}, {"enclosure": "yes"}, {"colour": 1}):
+    assert (stored["enabled"], stored["profile"], stored["enclosure"]) == (True, "small", True)
+    assert (await controller.dispatch("set_simulation", {"outline": True}))["ok"]
+    assert Store(config.state_path).state.simulation["outline"] is True
+    bad_changes = (
+        {"outline": "on"},
+        {"text_size": "large"},
+        {"layout": "hybrid"},
+        {"profile": "huge"},
+        {"enclosure": "yes"},
+        {"colour": 1},
+    )
+    for bad in bad_changes:
         assert not (await controller.dispatch("set_simulation", bad))["ok"]
     # A rejected change leaves everything as it was.
-    assert controller.simulation_settings()["profile"] == "medium"
+    assert controller.simulation_settings()["enclosure"] is True
+
+
+async def test_tv_mode_turns_the_panel_simulation_off(controller):
+    await controller.dispatch("set_simulation", {"enabled": True})
+    await controller.dispatch("set_tv_mode", {"on": False})
+    assert controller.simulation_settings()["enabled"] is True  # off leaves it alone
+    await controller.dispatch("set_tv_mode", {"on": True})
+    assert controller.tv_mode() is True
+    assert controller.simulation_settings()["enabled"] is False
 
 
 async def test_simulation_calibration(controller):
@@ -439,7 +509,7 @@ async def test_simulation_calibration(controller):
 
 async def test_simulation_does_not_touch_playback(controller, backend):
     before = controller.playback.to_dict()
-    await controller.dispatch("set_simulation", {"enabled": True, "layout": "standby"})
+    await controller.dispatch("set_simulation", {"enabled": True, "diagnostics": True})
     after = controller.playback.to_dict()
     assert before["state"] == after["state"]
     assert before["volume"] == after["volume"]
@@ -447,9 +517,12 @@ async def test_simulation_does_not_touch_playback(controller, backend):
 
 
 def test_stored_simulation_ignores_invalid_values():
-    settings = simulation.current({"profile": "huge", "layout": "classic", "enclosure": 1})
-    assert settings["profile"] == "large"
-    assert settings["layout"] == "classic"
+    # "large" was the 12.6 inch candidate; layouts and typefaces are no longer kept here.
+    settings = simulation.current(
+        {"profile": "large", "layout": "classic", "font": "inter", "enclosure": 1}
+    )
+    assert settings["profile"] == "small"
+    assert "layout" not in settings and "font" not in settings
     assert settings["enclosure"] is False
 
 
@@ -556,3 +629,44 @@ async def test_add_on_a_preset_slot_saves_what_is_playing(controller, config):
 async def test_holding_a_number_says_keep_holding(controller):
     await controller.dispatch("preset_holding", {"slot": 10})
     assert controller.overlay["text"] == "Keep holding to save preset 0"
+
+
+def test_typeface_from_config_is_validated(config):
+    config.display.typeface = "atkinson"
+    config.validate()
+    config.display.typeface = "comic"
+    with pytest.raises(ValueError):
+        config.validate()
+
+
+async def test_simulated_speakers_stand_in_and_leave_the_real_ones_alone(controller):
+    from squeezybox.sonos.mock import MockBackend
+
+    own = controller.backend
+    room = controller.room_id
+    controller.store.update(room=room)
+    await controller.switch_backend(MockBackend())
+    assert controller.simulating and controller.backend is not own
+    assert controller.snapshot()["simulating"] is True
+    # Choosing a simulated room or saving a preset does not touch what is saved.
+    other = next(r.id for r in controller.rooms if r.id != controller.room_id)
+    await controller.dispatch("select_room", {"room_id": other})
+    assert controller.store.state.room == room
+    await controller.dispatch("preset_save", {"slot": 3})
+    assert controller.store.get_preset(3) is None
+    await controller.switch_backend(None)
+    assert not controller.simulating and controller.backend is own
+    assert controller.room_id == room
+
+
+async def test_mock_reports_transitioning_while_a_track_loads():
+    from squeezybox.sonos.mock import MockBackend
+
+    now = [100.0]
+    backend = MockBackend(clock=lambda: now[0], transition=1.5)
+    room = (await backend.rooms())[0].id
+    await backend.next(room)
+    assert (await backend.playback(room)).state in ("transitioning", "paused")
+    now[0] += 2
+    backend.advance()
+    assert (await backend.playback(room)).state in ("playing", "paused")

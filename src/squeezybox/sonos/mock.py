@@ -49,15 +49,28 @@ class _Group:
     source: str = "none"
     radio_key: str = ""
     spotify: list[_Entry] = field(default_factory=list)
+    loading: bool = False  # "transitioning" until started_at
+
+
+# Seconds simulated speakers take to start a track, as real ones do ("transitioning").
+# Tests use none.
+REALISTIC_TRANSITION = 1.5
 
 
 class MockBackend(SonosBackend):
     name = "mock"
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic, tick: float = 0.5) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        tick: float = 0.5,
+        transition: float = 0.0,
+    ) -> None:
         super().__init__()
         self._clock = clock
         self._tick = tick
+        # Seconds a starting track spends "transitioning" (loading), as real speakers do.
+        self._transition = transition
         self._task: asyncio.Task[None] | None = None
         self._albums = {a["key"]: a for a in data.ALBUMS}
         self._playlists = {p["key"]: p for p in data.PLAYLISTS}
@@ -117,6 +130,9 @@ class MockBackend(SonosBackend):
         for group in self._groups.values():
             if group.state != "playing":
                 continue
+            if group.loading and self._clock() >= group.started_at:
+                group.loading = False  # finished loading: now really playing
+                self._notify_group(group)
             entries = self._entries(group)
             if group.source == "radio":
                 continue
@@ -204,13 +220,15 @@ class MockBackend(SonosBackend):
 
     def _elapsed(self, group: _Group) -> float:
         if group.state == "playing":
-            return group.elapsed_base + (self._clock() - group.started_at)
+            return group.elapsed_base + max(0.0, self._clock() - group.started_at)
         return group.elapsed_base
 
     def _start_at(self, group: _Group, index: int, playing: bool = True) -> None:
         group.index = index
         group.elapsed_base = 0.0
-        group.started_at = self._clock()
+        # Playing starts after the transition; until then the speaker is loading.
+        group.loading = playing and self._transition > 0
+        group.started_at = self._clock() + (self._transition if playing else 0.0)
         group.state = "playing" if playing else "paused"
 
     def _notify_group(self, group: _Group) -> None:
@@ -278,7 +296,7 @@ class MockBackend(SonosBackend):
         )
         if not online:
             return playback
-        playback.state = group.state
+        playback.state = "transitioning" if group.loading else group.state
         playback.source = group.source
         playback.shuffle = group.shuffle
         playback.repeat = group.repeat
@@ -578,6 +596,11 @@ class MockBackend(SonosBackend):
         elif action == "play" and (self._entries(group) or group.source == "radio"):
             group.started_at = self._clock()
             group.state = "playing"
+        elif action == "buffer" and group.state == "playing":
+            # The stream stalls for a few seconds, as real speakers report it.
+            group.elapsed_base = self._elapsed(group)
+            group.started_at = self._clock() + 3.0
+            group.loading = True
         elif action == "volume":
             for member in group.members:
                 self._rooms[member]["volume"] = random.randint(10, 45)

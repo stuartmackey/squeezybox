@@ -1,16 +1,18 @@
 # Display simulation
 
-A temporary aid for choosing a panel before buying one: the television shows each
-candidate display at its real physical size, with live playback, from the listening
+A temporary aid for designing for the chosen panel before it arrives: the television
+shows the 8.8 inch display at its real physical size, with live playback, from the listening
 position. It uses the normal display page and screens, and it never changes playback.
 
-## Candidate displays
+## The display
 
 | Profile | Native resolution | Visible area | On the 43" television at 3840 x 2160 |
 |---|---|---|---|
 | 8.8 inch (small) | 1920 x 480 | 217 x 54 mm | 875 x 219 px |
-| 11.9 inch (medium) | 1480 x 320 | 295 x 64 mm | 1190 x 257 px |
-| 12.6 inch (large) | 1920 x 515 | 309 x 83 mm | 1247 x 334 px |
+
+The 8.8 inch panel was chosen (December 2026). The 11.9 inch (1480 x 320, 295 x 64 mm)
+and 12.6 inch (1920 x 515, 309 x 83 mm) candidates were removed; a stored choice of
+either falls back to the 8.8 inch panel.
 
 The display is laid out at the panel's native resolution with the usual screens, then
 scaled by the compositor to the panel's width in millimetres. The height follows from
@@ -23,48 +25,66 @@ viewport and screen 3840 x 2160, device pixel ratio 1, so 4.034 px per mm.
 
 ## Using it
 
-Turn it on from the `/dev` page (Display simulation panel), which works on a phone at
-`http://192.168.5.73:8080/dev`, or with a keyboard on the Pi:
+Use the Display panel on the `/dev` page, which works on a phone at
+`http://192.168.5.73:8080/dev`. "Television shows" chooses between the 8.8 inch panel at
+its actual size (the simulation), the panel's resolution enlarged to fit, and filling the
+screen (TV mode). The same panel sets the device's Artwork, Text size and Typeface
+settings (also in its Settings menu), and the outline.
+
+With a keyboard on the Pi:
 
 | Keys | Action |
 |---|---|
-| Shift + 1 / 2 / 3 | 8.8 / 11.9 / 12.6 inch display (turns simulation on) |
+| Shift + 1 | 8.8 inch panel at its actual size (turns simulation on) |
 | Shift + 4 | Normal full screen display (turns simulation off) |
-| Shift + A / C / H / L / S | Artwork / Classic / Hybrid / Large text / Standby clock |
-| Shift + E / K / I | Enclosure / calibration / diagnostics, on or off |
+| D / S | Dot-matrix or text / next text size (ordinary keys, as on the remote) |
+| Shift + O / I / E / K | Outline / diagnostics / enclosure / calibration line, on or off |
 | ← → (while calibrating) | Calibration by 0.1%; with Shift, 1% |
 | ? | List of keys |
 
 Shift is needed because the plain keys already mean something (number keys are presets,
-A adds, C is standby, H is home and I is Now Playing). Shift with a digit had no meaning,
-and Shift with a letter is only taken while simulation is on. Infrared and TV remote
-buttons are read by the server and are unaffected.
+and so on). Shift with a digit had no meaning, and Shift with a letter is only taken
+while simulation is on. Infrared and TV remote buttons are read by the server and are
+unaffected.
+
+While the simulation is on, the `/dev` preview mirrors the simulated panel: its shape,
+resolution and layout, but not its physical size or the enclosure.
 
 The address can also choose settings for one page, without changing the shared ones:
-`/display?sim=1&profile=small&layout=large&enclosure=1`, and with the server-less demo,
-`/static/display.html?demo=artwork&sim=1&profile=medium&layout=large`.
+`/display?sim=1&enclosure=1&artwork=start&text_size=large&typeface=dots`, and with the
+server-less demo, `/static/display.html?demo=classic&text_size=small`.
 
-## Layouts
+## The look
 
-* **Display setting**: whatever Settings > Display is set to (Artwork, Classic or Minimal).
-* **Artwork**: the existing album artwork mode.
-* **Classic**: the existing dot-matrix mode.
-* **Hybrid**: artwork and track details when a track starts, then a slow cross-fade to
-  Classic after the chosen time (10 seconds by default; set on `/dev`). Only a different
-  track restarts it, not polling, artwork arriving or pausing.
-* **Large text**: title and artist on two lines at 38 and 27 hundredths of the panel
-  height, a thin progress line, no artwork. "Alternate large text" on `/dev` shows one
-  line at 56 hundredths, changing between title and artist.
-* **Standby clock**: the existing clock, with the date if Settings > Date on clock is on,
-  dimmed by the brightness setting.
+All screens use the one display layout (see `docs/architecture.md`), with three
+settings:
 
-Menus, the volume overlay and messages follow the layout: dot-matrix with Classic,
-without artwork with Large text.
+* **Artwork**: On, Off, or At track start (shown when a track starts, then hidden after
+  `display.artwork_seconds`, 10 by default, fading out and back in; only a different
+  track brings it back). Menus show artwork unless it is Off.
+* **Text size** (the title's size, in hundredths of the panel height): Small 26, Normal
+  32, Large 40, Extra large 46. On the 8.8" panel, Normal's title capitals are about
+  12 mm high. The artist and album share a line (the album dimmer, after a dot). Lines
+  that do not fit the height are left out: the status line first, then the times
+  (leaving a thin progress bar).
+* **Typeface**: Dot-matrix, Nunito, or one under trial.
 
-Long lines in Large text keep their size and scroll: three seconds at the start, then
-slide until the end is in view, two seconds there, then fade back. Lines that fit never
-move, and a line that continues past the edge fades out there. The existing Artwork and
-Classic layouts keep their own scrolling.
+Long lines keep their size and scroll: three seconds at the start, then slide until the
+end is in view, two seconds there, then fade back and stay at the start. Each scrolls
+once for what it shows: a new track or menu item scrolls again. Lines that fit never
+move, and a line
+that continues past the edge fades out there. Messages shrink to fit instead (to half
+size at most), as they are shown only briefly.
+
+## Typefaces
+
+Settings > Typeface (or the typeface buttons on `/dev`) chooses the display's typeface:
+Nunito (the display's own), Atkinson Hyperlegible, Lexend, Inter, Figtree, Red Hat
+Display, Barlow Semi Condensed, Sofia Sans Condensed, Saira Semi Condensed and Rajdhani.
+Each is drawn at Nunito's capital height (`font-size-adjust`), so only letter shapes and
+widths differ; the condensed faces fit more of a long title before it scrolls. Dot-matrix
+text is unchanged. The fonts (SIL Open Font Licence, from Google Fonts) are in
+`static/fonts` and load only when chosen.
 
 ## Calibration
 
@@ -73,6 +93,13 @@ with a ruler. Adjust with the arrow keys or the `/dev` buttons, or enter the mea
 length on `/dev` and press Apply. The factor is saved in `state.json`. Calibration
 corrects for the television's own scaling (overscan, picture size settings), which the
 Pi cannot detect.
+
+## Outline
+
+Outline (Shift + O while simulating, or `/dev` at any time) draws a thin line just inside
+the panel's edge, on every display and the `/dev` preview, with or without the
+simulation, to show how much of the panel a layout uses. It is a shared setting like the
+others, so turn it off again afterwards.
 
 ## Diagnostics
 
@@ -102,3 +129,13 @@ what each open display reports about its screen, as does `/api/diagnostics`.
 * The Pi's `config.toml` gained `[server] lan = true` so a phone can reach `/dev`;
   remove those lines and restart the service (`systemctl --user restart squeezybox`)
   to listen on the Pi only again.
+
+## Simulated speakers
+
+On a real system, Rooms > Speakers on `/dev` switches to simulated speakers (the mock
+backend) without restarting, so the display's transitions can be tried on the
+television: playing an album, adding to the queue, volume, messages, and "Sonos:
+buffering" (the speaker reporting "transitioning"; simulated tracks also take 1.5
+seconds to start, as real ones do). The real speakers are not touched, and the saved
+room and presets are kept (saving a preset is refused meanwhile). "Real" switches back;
+so does restarting the server.

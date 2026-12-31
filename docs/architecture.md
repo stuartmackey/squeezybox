@@ -71,29 +71,38 @@ SVG, limits size and caches in memory.
 home appliance. State-changing requests must be same-origin (checked on POST and on the
 WebSocket) and POST bodies must be JSON, which blocks cross-site form submissions.
 
-**Rendering.** Sizes derive from one unit (a hundredth of the panel height) so all four
-resolutions share a layout. The stage renders at the panel's exact resolution and is
-scaled to the window. Dot-matrix text uses a bundled 5x7 font drawn on canvas with round
-dots; it is drawn once per change and scrolled with CSS transforms, which the compositor
-handles cheaply. Glow is a single small `text-shadow` or canvas shadow, drawn statically.
+**Rendering.** Sizes derive from one unit (a hundredth of the panel height). The stage
+renders at the panel's exact resolution and is scaled to the window. Every screen
+(Now Playing, menus, the volume overlay and messages) is one layout built from lines, each
+with a text role (primary, secondary, tertiary, label) that is a fixed ratio of one base
+size, the text size. The look (typeface, artwork, text size) only changes how lines are
+drawn and which fit: a line is the same height in either typeface, and lines that do not
+fit the height are left out, least important first. Dot-matrix text uses a bundled 5x7
+font drawn on canvas with round dots, at the same capital height as the text; it is drawn
+once per change. Long lines of either kind scroll with transform and opacity animations
+(`scroll.js`), which the compositor handles cheaply. Glow is a single small `text-shadow`
+or canvas shadow, drawn statically.
 
 **TV mode.** A setting (Settings > TV mode, or `display.tv_mode`) separate from the panel
 resolution: the stage takes the window's own size, so any layout fills a television of
 any resolution. The panel resolution applies again when it is off. Screens narrower than
-2.5:1 take `--u` from the width instead (as if the panel were 1920 x 515), so type stays
-the same size and the extra height goes on bigger artwork (120 units square), eleven menu rows instead of four
-and an "Up next" list of the next three queue items on Now Playing (artwork mode only;
-hidden with shuffle, as queue order is then not play order).
+2.5:1 take `--u` from the width instead (as if the panel were 1920 x 480), so type stays
+the same size and the extra height is used: larger artwork (140 units) at the top beside
+the track's details, an "Up next" list of the next three queue items above the progress
+bar (when they fit; none with shuffle, as queue order is then not play order), and more
+menu rows. The same Artwork, Text size and Typeface settings apply. The overlay keeps a
+panel-shaped band across the middle.
 
 **Display simulation.** A temporary evaluation aid (`docs/display-simulation.md`). Its
 settings are runtime state changed by the `set_simulation` action, so the television, a
-keyboard and a phone share them. The display page lays the stage out at the candidate
+keyboard and a phone share them. The display page lays the stage out at the chosen
 panel's native resolution and scales it to millimetres on the television; everything
 else (enclosure, calibration, diagnostics, labels) is a separate layer in `simulate.js`.
 With simulation off the display is unchanged. Display pages report their viewport,
 screen and pixel ratio over the WebSocket, shown in `/api/diagnostics`.
 
-**Fonts.** Nunito (SIL Open Font License), bundled. The dot-matrix font is part of the
+**Fonts.** Nunito (SIL Open Font License), bundled, and the typefaces under trial in
+`static/fonts` (all SIL Open Font Licence). The dot-matrix font is part of the
 code, so no licence questions arise.
 
 ## Raspberry Pi performance (tested 29 December 2026)

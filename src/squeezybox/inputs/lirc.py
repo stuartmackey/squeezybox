@@ -84,7 +84,7 @@ SLIM_KEYMAP: dict[str, str] = {
     "SLIM_SHUFFLE": "shuffle",
     "SLIM_REPEAT": "repeat",
     "SLIM_NOW_PLAYING": "now_playing",
-    "SLIM_SIZE": "display_mode",
+    "SLIM_SIZE": "text_size",
     "SLIM_BRIGHTNESS": "brightness",
     "SLIM_FAVOURITES": "favourites",
     "SLIM_BROWSE": "browse",

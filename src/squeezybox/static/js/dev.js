@@ -25,14 +25,15 @@ async function post(url, body = {}) {
 
 // ---------- Preview ----------
 
-// In TV mode the display fills its window, so the preview is shaped like a television
-// and the resolution choice does not apply.
+// In TV mode the display fills its window, so the preview is shaped like a television.
+// With display simulation on, the preview shows the simulated panel, shaped like it.
 function shapePreview() {
-  const tv = Boolean(state?.tv_mode);
-  const [w, h] = tv ? [16, 9] : resolution.split("x").map(Number);
+  const simulation = state?.simulation;
+  const panel = simulation?.enabled ? simulation.profiles?.[simulation.profile] : null;
+  const tv = Boolean(state?.tv_mode) && !panel;
+  const [w, h] = panel ? panel.resolution : tv ? [16, 9] : resolution.split("x").map(Number);
   $("preview").style.aspectRatio = `${w} / ${h}`;
   $("preview").classList.toggle("tv", tv);
-  $("res").disabled = tv;
 }
 
 function setResolution(value) {
@@ -45,10 +46,7 @@ function setResolution(value) {
   }
 }
 
-$("res").addEventListener("change", (e) => setResolution(e.target.value));
-$("mode").addEventListener("change", (e) => send("set_display_mode", { mode: e.target.value }));
 $("theme").addEventListener("change", (e) => send("set_theme", { theme: e.target.value }));
-$("tv").addEventListener("change", (e) => send("set_tv_mode", { on: e.target.checked }));
 
 let brightTimer = null;
 $("bright").addEventListener("input", (e) => {
@@ -185,23 +183,21 @@ function onState(next) {
   state = next;
   const badge = $("backend-badge");
   const backend = state.connection.backend;
-  badge.textContent = backend === "mock" ? "Mock mode" : "Live Sonos";
+  badge.textContent = state.simulating ? "Simulated speakers" : backend === "mock" ? "Mock mode" : "Live Sonos";
   badge.className = `badge ${backend === "mock" ? "mock" : "real"}`;
   $("mock-tools").classList.toggle("active", backend === "mock");
-
-  const select = $("res");
-  if (!select.options.length) {
-    for (const key of Object.keys(state.resolutions)) select.append(new Option(key.replace("x", " × "), key));
-    select.value = state.resolution;
-    setResolution(state.resolution);
+  // The switch is for a real system; started with --mock there is nothing to switch.
+  $("speakers").hidden = backend === "mock" && !state.simulating;
+  for (const button of document.querySelectorAll("[data-speakers]")) {
+    button.classList.toggle("on", (button.dataset.speakers === "simulated") === Boolean(state.simulating));
   }
-  $("mode").value = state.mode;
+
+  if (resolution !== state.resolution) setResolution(state.resolution);
   const themes = $("theme");
   if (!themes.options.length) {
     for (const [key, name] of Object.entries(state.themes)) themes.append(new Option(name, key));
   }
   themes.value = state.theme.id;
-  $("tv").checked = state.tv_mode;
   if (resolution) shapePreview();
   if (document.activeElement !== $("bright")) {
     $("bright").value = state.brightness;
@@ -253,7 +249,9 @@ function renderMeta() {
     rows.push(["Unavailable", caps.length ? caps.join(", ") : "nothing"]);
     rows.push(["Artwork", t.art_url || "none"]);
   }
-  rows.push(["View", `${state.view}${state.standby ? ", standby" : ""}, mode ${state.mode}`]);
+  const look = state.look || {};
+  rows.push(["View", `${state.view}${state.standby ? ", standby" : ""}`]);
+  rows.push(["Look", `artwork ${look.artwork}, text ${look.text_size}, ${look.typeface}`]);
   const meta = $("meta");
   meta.replaceChildren(
     ...rows.flatMap(([k, v]) => [
@@ -299,6 +297,10 @@ function renderPresets() {
   for (const button of numpad.children) button.classList.toggle("saved", Boolean(state.presets[button.dataset.slot]));
 }
 
+for (const button of document.querySelectorAll("[data-speakers]")) {
+  button.addEventListener("click", () => post("/api/dev/speakers", { simulated: button.dataset.speakers === "simulated" }));
+}
+
 for (const button of document.querySelectorAll("[data-mock]")) {
   button.addEventListener("click", () => post("/api/dev/mock", { tool: button.dataset.mock }));
 }
@@ -313,14 +315,14 @@ $("rediscover").addEventListener("click", async () => {
 
 const simulate = (change) => send("set_simulation", change);
 
-for (const button of document.querySelectorAll("[data-profile]")) {
+// What the television shows: the panel at its actual size (the simulation), the panel's
+// resolution enlarged to fit, or the whole screen (TV mode).
+for (const button of document.querySelectorAll("[data-shows]")) {
   button.addEventListener("click", () => {
-    const profile = button.dataset.profile;
-    simulate(profile === "off" ? { enabled: false } : { enabled: true, profile });
+    const shows = button.dataset.shows;
+    simulate({ enabled: shows === "panel" });
+    if (shows !== "panel") send("set_tv_mode", { on: shows === "fill" });
   });
-}
-for (const button of document.querySelectorAll("[data-layout]")) {
-  button.addEventListener("click", () => simulate({ layout: button.dataset.layout }));
 }
 for (const button of document.querySelectorAll("[data-toggle]")) {
   button.addEventListener("click", () => {
@@ -341,27 +343,44 @@ $("sim-measured-apply").addEventListener("click", () => {
     $("sim-measured").value = "";
   }
 });
-for (const [id, key] of [["sim-hybrid", "hybrid_seconds"], ["sim-diagonal", "tv_diagonal"]]) {
+for (const [id, key] of [["sim-diagonal", "tv_diagonal"]]) {
   $(id).addEventListener("change", (e) => {
     const value = Number(e.target.value);
     if (Number.isFinite(value) && value > 0) simulate({ [key]: value });
   });
 }
 
+// A row of buttons, one for each choice of a setting; `choose` sends the change.
+function choices(row, options, current, choose) {
+  const signature = JSON.stringify(options);
+  if (row.dataset.key !== signature) {
+    row.dataset.key = signature;
+    row.replaceChildren(
+      ...Object.entries(options || {}).map(([value, name]) => {
+        const button = Object.assign(document.createElement("button"), { className: "small", textContent: name });
+        button.dataset.value = value;
+        button.addEventListener("click", () => choose(value));
+        return button;
+      }),
+    );
+  }
+  for (const button of row.children) button.classList.toggle("on", current === button.dataset.value);
+}
+
 function renderSimulation() {
   const sim = state.simulation;
   if (!sim) return;
-  for (const button of document.querySelectorAll("[data-profile]")) {
-    const profile = button.dataset.profile;
-    button.classList.toggle("on", profile === "off" ? !sim.enabled : sim.enabled && sim.profile === profile);
+  const shows = sim.enabled ? "panel" : state.tv_mode ? "fill" : "fit";
+  for (const button of document.querySelectorAll("[data-shows]")) button.classList.toggle("on", button.dataset.shows === shows);
+  for (const [key, options] of Object.entries(state.looks || {})) {
+    choices($(`look-${key}`), options, state.look[key], (value) => send(`set_${key}`, { value }));
   }
-  for (const button of document.querySelectorAll("[data-layout]")) button.classList.toggle("on", sim.layout === button.dataset.layout);
   for (const button of document.querySelectorAll("[data-toggle]")) button.classList.toggle("on", Boolean(sim[button.dataset.toggle]));
-  for (const [id, key] of [["sim-hybrid", "hybrid_seconds"], ["sim-diagonal", "tv_diagonal"]]) {
+  for (const [id, key] of [["sim-diagonal", "tv_diagonal"]]) {
     if (document.activeElement !== $(id)) $(id).value = sim[key];
   }
-  const profile = sim.profiles[sim.profile];
-  $("sim-state").textContent = sim.enabled ? `${profile.name}, ${sim.layouts[sim.layout]}` : "off";
+  const names = { panel: "8.8\" panel at actual size", fit: "8.8\" panel enlarged to fit", fill: "Filling the screen" };
+  $("sim-state").textContent = names[shows];
   $("sim-cal-value").textContent = `factor ${sim.calibration.toFixed(3)}`;
 }
 

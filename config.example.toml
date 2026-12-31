@@ -39,10 +39,17 @@ music_path = ""
 radio_lookup = true
 
 [display]
-# 1920x515 (12.6"), 1920x480 (8.8"), 1480x320 (11.9") or 1280x400 (7.9")
-resolution = "1920x515"
-# artwork (Mode B), classic (Mode A) or minimal (Mode C)
-mode = "artwork"
+# The 8.8" panel's resolution (the only one supported).
+resolution = "1920x480"
+# Starting values for the look; Settings can change them.
+# Artwork: on, off, or start (shown for artwork_seconds when a track starts).
+artwork = "on"
+artwork_seconds = 10.0
+# Text size: small, normal, large or xlarge.
+text_size = "normal"
+# Typeface: dots (dot-matrix), nunito, or one under trial: atkinson, lexend, inter,
+# figtree, redhat, barlow, sofia, saira, rajdhani.
+typeface = "nunito"
 # Empty means the operating system timezone.
 timezone = ""
 clock_24h = true
@@ -71,7 +78,7 @@ long_press_seconds = 1.0
 
 # Key bindings, merged over the defaults. Number keys are reserved for presets.
 # Actions: play_pause play add into back up down volume_up volume_down mute next
-# previous home browse favourites queue rooms display_mode standby now_playing
+# previous home browse favourites queue rooms display_mode text_size standby now_playing
 # shuffle repeat
 [input.keys]
 # "s" = "shuffle"

@@ -27,7 +27,7 @@ from ..config import Config
 from ..core import Controller
 from ..inputs.actions import REPEATABLE
 from ..inputs.keyboard import build_keymap
-from ..sonos.mock import MockBackend
+from ..sonos.mock import REALISTIC_TRANSITION, MockBackend
 from ..sonos.nowplaying import BauerNowPlaying
 from .artwork import ArtworkError, ArtworkProxy
 from .lookup import ArtworkLookup
@@ -92,7 +92,8 @@ def album_dates(
 
 async def refresh_dates(dates: AlbumDates, controller: Controller) -> None:
     while True:
-        await dates.prepare(controller.backend.album_names)
+        if controller.backend.name == "real":  # not while simulated speakers stand in
+            await dates.prepare(controller.backend.album_names)
         await asyncio.sleep(DATES_REFRESH_SECONDS)
 
 
@@ -189,6 +190,24 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
         await controller.refresh_playback()
         return {"rooms": [r.to_dict() for r in controller.rooms]}
 
+    @app.post("/api/dev/speakers")
+    async def dev_speakers(request: Request) -> dict[str, Any]:
+        """Simulated speakers in place of the real ones, to try the display on a real
+        screen (/dev). The real speakers are not touched, and come back when switched off.
+        With the mock backend already in use, there is nothing to switch."""
+        check_origin(request)
+        body = await json_body(request)
+        simulated = body.get("simulated")
+        if not isinstance(simulated, bool):
+            raise HTTPException(400, "simulated must be true or false")
+        if simulated and not controller.simulating and controller.backend.name == "mock":
+            raise HTTPException(409, "Already using simulated speakers")
+        if simulated:
+            await controller.switch_backend(MockBackend(transition=REALISTIC_TRANSITION))
+        else:
+            await controller.switch_backend(None)
+        return {"ok": True, "simulating": controller.simulating}
+
     @app.post("/api/dev/mock")
     async def mock_tools(request: Request) -> dict[str, Any]:
         """Development helpers that only exist for the mock backend."""
@@ -204,7 +223,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
                 raise HTTPException(404, "Unknown room")
             backend.set_online(room_id, not room.online)
             await controller.refresh_rooms()
-        elif tool in ("next", "pause", "play", "volume"):
+        elif tool in ("next", "pause", "play", "volume", "buffer"):
             await backend.simulate_external(room_id, tool)
         else:
             raise HTTPException(400, "Unknown tool")

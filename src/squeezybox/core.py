@@ -23,17 +23,21 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import simulation
-from .config import DISPLAY_MODES, RESOLUTIONS, THEMES, Config
+from .config import ARTWORK, RESOLUTIONS, TEXT_SIZES, THEMES, TYPEFACES, Config
 from .inputs.actions import WAKE_ONLY, Action
-from .navigation import Navigator
+from .navigation import HOME_ITEMS, Navigator
 from .sonos.backend import BackendError, SonosBackend
 from .sonos.models import LibraryItem, Page, Playback, Room
 from .store import PRESET_SLOTS, Store
 
 log = logging.getLogger(__name__)
 
-MODE_CYCLE = ("artwork", "classic", "minimal")
-MODE_NAMES = {"artwork": "Album artwork", "classic": "Classic", "minimal": "Minimal"}
+# The look's settings: store field, options and name in Settings.
+LOOK = {
+    "artwork": (ARTWORK, "Artwork"),
+    "text_size": (TEXT_SIZES, "Text size"),
+    "typeface": (TYPEFACES, "Typeface"),
+}
 REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
 BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
@@ -126,9 +130,10 @@ class Controller:
         self._up_next_key: tuple[Any, ...] | None = None
         self.view = "now_playing"
         self.standby = False
-        self.mode = store.state.display_mode or config.display.mode
-        if self.mode not in DISPLAY_MODES:
-            self.mode = config.display.mode
+        self._carry_over_display_mode()
+        # The text typeface to return to from dot-matrix (the Display button).
+        face = self.look("typeface")
+        self._text_typeface = face if face != "dots" else "nunito"
         self.overlay: dict[str, Any] | None = None
         self._overlay_seq = 0
         self.connection: dict[str, Any] = {"ok": False, "message": "Starting"}
@@ -150,6 +155,9 @@ class Controller:
         self.inputs: list[Any] = []  # hardware inputs such as EvdevInput
         # Bauer radio song lookup (sonos/nowplaying.py), set for real speakers.
         self.radio_lookup: Any = None
+        # The speakers the app started with, while simulated ones stand in for them
+        # (switch_backend, from /dev). None when the app uses its own speakers.
+        self._own_backend: SonosBackend | None = None
 
     # Lifecycle -------------------------------------------------------------------------
 
@@ -177,6 +185,39 @@ class Controller:
                 await task
         self._tasks = []
         await self.backend.stop()
+
+    @property
+    def simulating(self) -> bool:
+        """Whether simulated speakers stand in for the real ones (see switch_backend)."""
+        return self._own_backend is not None
+
+    async def switch_backend(self, backend: SonosBackend | None) -> None:
+        """Use other speakers until switched back (None): on /dev, simulated speakers let
+        the display be tried on a real screen without touching the real ones. Nothing is
+        played or changed on either; the saved room and presets are left alone. The app's
+        own speakers keep running meanwhile; replaced simulated ones are stopped."""
+        async with self._lock:
+            if backend is None:
+                if self._own_backend is None:
+                    return
+                simulated, self.backend, self._own_backend = self.backend, self._own_backend, None
+                await simulated.stop()
+            else:
+                if self._own_backend is None:
+                    self._own_backend = self.backend
+                else:
+                    await self.backend.stop()
+                backend.add_listener(self._on_backend_change)
+                await backend.start()
+                self.backend = backend
+            self.rooms, self.room_id, self.playback = [], "", None
+            self.up_next, self._up_next_key = [], None
+            self.view = "now_playing"
+            self.navigator = Navigator(self._load)
+            await self.refresh_rooms(rediscover=False)
+            await self.refresh_playback()
+            self.message("Simulated speakers" if self.simulating else "Real speakers")
+            self.changed()
 
     # Subscribers -----------------------------------------------------------------------
 
@@ -240,10 +281,24 @@ class Controller:
             self.connection = {"ok": False, "message": f"Discovery failed: {exc}"}
             self.changed()
             return
+        was_multi_room = self.multi_room()
         self.rooms = sorted(rooms, key=lambda r: r.name)
         if not any(r.id == self.room_id for r in self.rooms):
             self._choose_room()
+        if self.multi_room() != was_multi_room:
+            await self._reload_home()  # Rooms appears or disappears
         self.changed()
+
+    def multi_room(self) -> bool:
+        """Rooms are mentioned on the display only when there is more than one speaker."""
+        return len(self.rooms) > 1
+
+    async def _reload_home(self) -> None:
+        home = self.navigator.stack[0]
+        if self.navigator.current is home and home.loaded:
+            await self.navigator.reload()
+        else:
+            home.loaded = False
 
     def _choose_room(self) -> None:
         by_id = {r.id: r for r in self.rooms}
@@ -272,7 +327,7 @@ class Controller:
                 self.playback = None
                 self.up_next, self._up_next_key = [], None
                 self.changed()
-            self.connection = {"ok": False, "message": "No Sonos rooms found"}
+            self.connection = {"ok": False, "message": "No Sonos speakers found"}
             return
         previous = self.playback
         try:
@@ -431,6 +486,9 @@ class Controller:
     # Loading menu screens --------------------------------------------------------------
 
     async def _load(self, container_id: str, start: int, count: int) -> Page:
+        if container_id == "menu:home":
+            items = [i for i in HOME_ITEMS if i.id != "menu:rooms" or self.multi_room()]
+            return Page(items, len(items))
         if container_id == "menu:queue":
             if not self.room_id:
                 return Page([], 0)
@@ -505,7 +563,7 @@ class Controller:
         show_date = self._clock_show_date()
         brightness = self.store.state.brightness or self.config.display.brightness
         settings = [
-            ("display_mode", "Display", MODE_NAMES[self.mode]),
+            *((key, title, options[self.look(key)]) for key, (options, title) in LOOK.items()),
             ("brightness", "Brightness", f"{round(brightness * 100)}%"),
             ("theme", "Colour", THEMES[self.theme()]["name"]),
             ("tv_mode", "TV mode", "On" if self.tv_mode() else "Off"),
@@ -521,6 +579,31 @@ class Controller:
             for key, title, value in settings
         ]
 
+    def _carry_over_display_mode(self) -> None:
+        """The old display mode, saved before the look had settings of its own."""
+        old = self.store.state.display_mode
+        if not old:
+            return
+        if old == "classic":
+            self.store.update(typeface="dots", artwork="off")
+        elif old == "minimal":
+            self.store.update(artwork="off")
+        self.store.update(display_mode="")
+
+    def look(self, key: str) -> str:
+        """The artwork, text size or typeface setting: saved, or from config.toml."""
+        stored = getattr(self.store.state, key)
+        return stored if stored in LOOK[key][0] else getattr(self.config.display, key)
+
+    def _set_look(self, key: str, value: str) -> str:
+        options, title = LOOK[key]
+        if value not in options:
+            raise ValueError(f"unknown {title.lower()} {value!r}")
+        self.store.update(**{key: value})
+        if key == "typeface" and value != "dots":
+            self._text_typeface = value
+        return options[value]
+
     def theme(self) -> str:
         stored = self.store.state.theme
         return stored if stored in THEMES else self.config.display.theme
@@ -528,6 +611,15 @@ class Controller:
     def tv_mode(self) -> bool:
         stored = self.store.state.tv_mode
         return self.config.display.tv_mode if stored is None else stored
+
+    def _set_tv_mode(self, on: bool) -> None:
+        """TV mode fills the screen. The panel simulation draws the panel at its actual
+        size instead and takes priority, so turning TV mode on turns the simulation off;
+        otherwise the change would not be seen."""
+        self.store.update(tv_mode=on)
+        settings = self.simulation_settings()
+        if on and settings["enabled"]:
+            self.store.update(simulation=simulation.apply(settings, {"enabled": False}))
 
     def _clock_show_date(self) -> bool:
         stored = self.store.state.clock_show_date
@@ -687,6 +779,8 @@ class Controller:
         return ""
 
     async def _do_rooms(self, args: dict[str, Any]) -> str:
+        if not self.multi_room():
+            return ""  # one speaker: there is nothing to choose
         await self._show_menu(["menu:rooms"])
         self._focus_current_room()
         return ""
@@ -705,20 +799,34 @@ class Controller:
         return ""
 
     async def _do_display_mode(self, args: dict[str, Any]) -> str:
-        self._set_mode(MODE_CYCLE[(MODE_CYCLE.index(self.mode) + 1) % len(MODE_CYCLE)])
-        self.view = "now_playing"
-        self.message(MODE_NAMES[self.mode])
-        return self.mode
+        """Switch between dot-matrix and the text typeface last used."""
+        current = self.look("typeface")
+        text = self._text_typeface if self._text_typeface in TYPEFACES else "nunito"
+        name = self._set_look("typeface", text if current == "dots" else "dots")
+        self.message(name)
+        return name
 
-    def _set_mode(self, mode: str) -> None:
-        if mode not in DISPLAY_MODES:
-            raise ValueError(f"unknown display mode {mode!r}")
-        self.mode = mode
-        self.store.update(display_mode=mode)
+    async def _do_text_size(self, args: dict[str, Any]) -> str:
+        sizes = list(TEXT_SIZES)
+        following = sizes[(sizes.index(self.look("text_size")) + 1) % len(sizes)]
+        name = self._set_look("text_size", following)
+        self.message(f"Text size: {name}")
+        return name
 
-    async def _do_set_display_mode(self, args: dict[str, Any]) -> str:
-        self._set_mode(str(args["mode"]))
-        return self.mode
+    async def _set_look_from(self, key: str, args: dict[str, Any]) -> str:
+        name = self._set_look(key, str(args.get("value")))
+        if self.view == "menu" and self.navigator.current.container_id == "menu:settings":
+            await self.navigator.reload()
+        return name
+
+    async def _do_set_artwork(self, args: dict[str, Any]) -> str:
+        return await self._set_look_from("artwork", args)
+
+    async def _do_set_text_size(self, args: dict[str, Any]) -> str:
+        return await self._set_look_from("text_size", args)
+
+    async def _do_set_typeface(self, args: dict[str, Any]) -> str:
+        return await self._set_look_from("typeface", args)
 
     async def _do_set_theme(self, args: dict[str, Any]) -> str:
         theme = str(args["theme"])
@@ -733,7 +841,7 @@ class Controller:
         on = args.get("on")
         if not isinstance(on, bool):
             raise ValueError("on must be true or false")
-        self.store.update(tv_mode=on)
+        self._set_tv_mode(on)
         if self.view == "menu" and self.navigator.current.container_id == "menu:settings":
             await self.navigator.reload()
         return "On" if on else "Off"
@@ -872,8 +980,9 @@ class Controller:
 
     async def _activate_setting(self, item: LibraryItem) -> str:
         key = item.id.removeprefix("setting:")
-        if key == "display_mode":
-            self._set_mode(MODE_CYCLE[(MODE_CYCLE.index(self.mode) + 1) % len(MODE_CYCLE)])
+        if key in LOOK:
+            options = list(LOOK[key][0])
+            self._set_look(key, options[(options.index(self.look(key)) + 1) % len(options)])
         elif key == "brightness":
             current = self.store.state.brightness or self.config.display.brightness
             nearest = min(
@@ -884,7 +993,7 @@ class Controller:
             names = list(THEMES)
             self.store.update(theme=names[(names.index(self.theme()) + 1) % len(names)])
         elif key == "tv_mode":
-            self.store.update(tv_mode=not self.tv_mode())
+            self._set_tv_mode(not self.tv_mode())
         elif key == "clock_date":
             self.store.update(clock_show_date=not self._clock_show_date())
         elif key == "shuffle":
@@ -901,7 +1010,8 @@ class Controller:
         if room is None:
             raise BackendError("That room is no longer available")
         self.room_id = room_id
-        self.store.update(room=room_id)
+        if not self.simulating:  # simulated rooms are not remembered
+            self.store.update(room=room_id)
         self.playback = None
         await self.refresh_playback()
         if self.view == "menu" and self.navigator.current.container_id == "menu:rooms":
@@ -943,6 +1053,9 @@ class Controller:
 
     async def _do_preset_save(self, args: dict[str, Any]) -> str:
         slot = self._slot(args)
+        if self.simulating:  # the real presets are kept
+            self.message("Presets can't be saved with simulated speakers")
+            return "Simulated speakers"
         item = self._selected()
         if item is None or not item.playable or item.kind not in SAVABLE_KINDS:
             item = await self.backend.current_item(self._require_room())
@@ -1013,7 +1126,13 @@ class Controller:
         return {
             "type": "state",
             "view": self.view,
-            "mode": self.mode,
+            "look": {
+                "artwork": self.look("artwork"),
+                "artwork_seconds": display.artwork_seconds,
+                "text_size": self.look("text_size"),
+                "typeface": self.look("typeface"),
+            },
+            "looks": {key: options for key, (options, _title) in LOOK.items()},
             "standby": self.standby,
             "brightness": self.brightness(),
             "theme": {"id": self.theme(), **THEMES[self.theme()]},
@@ -1025,11 +1144,13 @@ class Controller:
             },
             "room": room.to_dict() if room else None,
             "rooms": [r.to_dict() for r in self.rooms],
+            "multi_room": self.multi_room(),
             "playback": playback,
             "up_next": self.up_next,
             "menu": menu,
             "overlay": self.overlay,
             "connection": {**self.connection, "backend": self.backend.name},
+            "simulating": self.simulating,
             "presets": {
                 str(slot): (LibraryItem.from_dict(p["item"]).title if p else None)
                 for slot in range(1, PRESET_SLOTS + 1)

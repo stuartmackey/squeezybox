@@ -1,5 +1,7 @@
 // Dot-matrix text renderer with round dots, in the style of a fluorescent display.
 // Uses a classic 5x7 font (one byte per column, bit 0 at the top), drawn proportionally.
+// With `descent`, a few letters use DESCENDING instead: two more rows below the baseline
+// (bits 7 and 8), as on the original Squeezebox's display.
 
 const FONT = {
   " ": [0, 0, 0], "!": [0x5f], '"': [0x07, 0, 0x07], "#": [0x14, 0x7f, 0x14, 0x7f, 0x14],
@@ -44,6 +46,17 @@ const FONT = {
   "{": [0x08, 0x36, 0x41], "|": [0x7f], "}": [0x41, 0x36, 0x08], "~": [0x08, 0x04, 0x08, 0x10, 0x08],
 };
 
+// Lowercase letters sit on rows 2 to 6 (the baseline is row 6); these continue below it.
+const DESCENDING = {
+  "g": [0x38, 0x144, 0x144, 0x144, 0xfc],
+  "j": [0x80, 0x100, 0x104, 0xf9],
+  "p": [0x1fc, 0x44, 0x44, 0x44, 0x38],
+  "q": [0x38, 0x44, 0x44, 0x44, 0x1fc],
+  "y": [0x3c, 0x140, 0x140, 0x140, 0xfc],
+  ",": [0x80, 0x60],
+  ";": [0x80, 0x6c],
+};
+
 const SUBSTITUTE = { "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-",
   "\u2014": "-", "\u2026": "...", "\u00b7": "-", "\u00a0": " " };
 
@@ -58,10 +71,10 @@ export function normalise(text) {
 
 // Returns the list of columns (bitmasks) for a string, with one blank column between
 // characters. Monospaced digits keep the clock steady as it changes.
-export function columns(text, { monoDigits = false } = {}) {
+export function columns(text, { monoDigits = false, descent = 0 } = {}) {
   const out = [];
   for (const ch of normalise(text)) {
-    let glyph = FONT[ch] ?? FONT["?"];
+    let glyph = (descent && DESCENDING[ch]) || FONT[ch] || FONT["?"];
     if (monoDigits && ch >= "0" && ch <= "9" && glyph.length < 5) {
       glyph = [...glyph, ...Array(5 - glyph.length).fill(0)];
     }
@@ -72,13 +85,16 @@ export function columns(text, { monoDigits = false } = {}) {
 }
 
 // Draw text into a canvas. `pitch` is the distance between dot centres in CSS pixels;
-// `scale` is the device pixel multiplier for a crisp result.
+// `scale` is the device pixel multiplier for a crisp result. With `descent` (rows below
+// the baseline, 2 for DESCENDING), the canvas is that much taller at the bottom; the
+// caller keeps the capitals in place with a negative bottom margin of descent * pitch.
 export function render(canvas, text, { pitch, color, glow = 0.6, scale = 1, monoDigits = false,
-  minWidth = 0 }) {
-  const cols = columns(text, { monoDigits });
+  minWidth = 0, descent = 0 }) {
+  const cols = columns(text, { monoDigits, descent });
   const pad = Math.ceil(pitch * 0.6);
+  const rows = 7 + descent;
   const width = Math.max(minWidth, Math.ceil(cols.length * pitch + pad * 2));
-  const height = Math.ceil(7 * pitch + pad * 2);
+  const height = Math.ceil(rows * pitch + pad * 2);
   canvas.width = Math.ceil(width * scale);
   canvas.height = Math.ceil(height * scale);
   canvas.style.width = `${width}px`;
@@ -94,7 +110,7 @@ export function render(canvas, text, { pitch, color, glow = 0.6, scale = 1, mono
   const radius = pitch * 0.36;
   ctx.beginPath();
   cols.forEach((bits, x) => {
-    for (let y = 0; y < 7; y++) {
+    for (let y = 0; y < rows; y++) {
       if (bits & (1 << y)) {
         const cx = pad + x * pitch + pitch / 2;
         const cy = pad + y * pitch + pitch / 2;
@@ -103,48 +119,6 @@ export function render(canvas, text, { pitch, color, glow = 0.6, scale = 1, mono
       }
     }
   });
-  ctx.fill();
-  return { width, height, pad };
-}
-
-// A dot-matrix bar, as the original drew volume: `count` columns seven dots high. Lit
-// columns are solid; the rest show only their top and bottom dots, like an outline, up
-// to `limit` (a volume limit), beyond which only the bottom dot shows, in `faint`.
-export function renderBar(canvas, { count, lit, limit = count, pitch, color, dim, faint = dim, glow = 0.5, scale = 1 }) {
-  const pad = Math.ceil(pitch * 0.6);
-  const width = Math.ceil(count * pitch + pad * 2);
-  const height = Math.ceil(7 * pitch + pad * 2);
-  canvas.width = Math.ceil(width * scale);
-  canvas.height = Math.ceil(height * scale);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-  const ctx = canvas.getContext("2d");
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  const radius = pitch * 0.36;
-  const dots = (x, rows) => {
-    for (const y of rows) {
-      const cx = pad + x * pitch + pitch / 2;
-      const cy = pad + y * pitch + pitch / 2;
-      ctx.moveTo(cx + radius, cy);
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    }
-  };
-  ctx.beginPath();
-  ctx.fillStyle = faint;
-  for (let x = Math.max(lit, limit); x < count; x++) dots(x, [6]);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.fillStyle = dim;
-  for (let x = lit; x < Math.min(limit, count); x++) dots(x, [0, 6]);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.fillStyle = color;
-  if (glow > 0) {
-    ctx.shadowColor = color;
-    ctx.shadowBlur = pitch * glow;
-  }
-  for (let x = 0; x < lit; x++) dots(x, [0, 1, 2, 3, 4, 5, 6]);
   ctx.fill();
   return { width, height, pad };
 }

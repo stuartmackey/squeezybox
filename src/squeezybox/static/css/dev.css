@@ -185,6 +185,7 @@ button.inline { min-height: 28px; padding: 2px 10px; text-transform: none; lette
 .rooms li .detail { color: var(--dim); font-size: 13px; flex: 1; }
 .rooms li.offline .name { color: var(--bad); }
 
+.speakers button.on { border-color: var(--accent); background: #1f3634; color: #fff; }
 .mock-tools { display: none; }
 .mock-tools.active { display: block; }
 

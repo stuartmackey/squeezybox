@@ -26,9 +26,9 @@ def make_backend(config: Config, store: Store) -> SonosBackend:
             known_ips=store.state.known_speakers,
             remember=lambda ips: store.update(known_speakers=ips),
         )
-    from .sonos.mock import MockBackend
+    from .sonos.mock import REALISTIC_TRANSITION, MockBackend
 
-    return MockBackend()
+    return MockBackend(transition=REALISTIC_TRANSITION)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

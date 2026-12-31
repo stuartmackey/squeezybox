@@ -9,96 +9,63 @@
 </head>
 <body>
   <div id="stage" class="stage">
-    <!-- Now Playing: Mode B (artwork) and Mode C (minimal) share this layout -->
+    <!-- Every screen is built from lines, each with a text role (primary, secondary,
+         tertiary, label). The typeface only decides how a line is drawn: as text, or as
+         a dot-matrix canvas. Positions and sizes are the same for both. -->
+
+    <!-- Now Playing: artwork (optional) beside a column of lines that fills the height. -->
     <section id="np" class="screen np">
-      <div class="np-art"><img id="np-art-img" alt=""><div class="np-art-none"></div></div>
-      <div class="np-body">
-        <div class="np-top">
-          <span id="np-room" class="np-room"></span>
-          <span id="np-status" class="np-status"></span>
-        </div>
-        <div class="marquee np-title"><div class="marquee-track"><span id="np-title"></span></div></div>
-        <div class="marquee np-artist"><div class="marquee-track"><span id="np-artist"></span></div></div>
-        <div class="marquee np-album"><div class="marquee-track"><span id="np-album"></span></div></div>
-        <!-- Tall layouts only: the next few tracks in the queue -->
-        <div id="np-next" class="np-next">
-          <div class="np-next-label">Up next</div>
-          <div id="np-next-list"></div>
-        </div>
-        <div class="np-progress" id="np-progress">
-          <span id="np-elapsed" class="np-time"></span>
-          <div class="np-bar"><div id="np-bar-fill" class="np-bar-fill"></div></div>
-          <span id="np-remaining" class="np-time np-time-remaining"></span>
+      <div class="band">
+        <div class="art"><img id="np-art-img" alt=""><div class="art-none"></div></div>
+        <div class="column" id="np-column">
+          <div class="line" id="np-status"></div>
+          <div class="line" id="np-title"></div>
+          <div class="line" id="np-artist"></div>
+          <!-- On a television (TV mode), the next tracks in the queue -->
+          <div class="up-next" id="np-next">
+            <div class="line" id="np-next-label"></div>
+            <div id="np-next-rows"></div>
+          </div>
+          <div class="progress" id="np-progress">
+            <div class="line time" id="np-elapsed"></div>
+            <div class="bar"><div id="np-bar-fill" class="bar-fill"></div><canvas id="np-bar-dots" class="bar-dots"></canvas></div>
+            <div class="line time" id="np-remaining"></div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Mode A: classic two-line dot-matrix display -->
-    <section id="classic" class="screen classic">
-      <div class="classic-top">
-        <div class="classic-clip"><canvas id="classic-line1"></canvas></div>
-        <div class="classic-progress"><div id="classic-progress-fill"></div></div>
-        <canvas id="classic-time"></canvas>
-      </div>
-      <!-- On a television: empty rows above and the next tracks below, as in a Classic menu -->
-      <div id="classic-above" class="classic-list"></div>
-      <div class="classic-clip classic-main"><div id="classic-scroll" class="classic-scroll"><canvas id="classic-line2"></canvas></div></div>
-      <div class="classic-clip classic-sub"><canvas id="classic-line3"></canvas></div>
-      <div id="classic-next" class="classic-list"></div>
-    </section>
-
+    <!-- Menus: the same artwork and column, with a header line and the rows. -->
     <section id="menu" class="screen menu">
-      <div class="menu-art"><img id="menu-art-img" alt=""></div>
-      <div class="menu-body">
-        <div class="menu-header">
-          <span id="menu-crumb" class="menu-crumb"></span>
-          <span id="menu-pos" class="menu-pos"></span>
+      <div class="band">
+        <div class="art"><img id="menu-art-img" alt=""><div class="art-none"></div></div>
+        <div class="column">
+          <div class="menu-header">
+            <div class="line" id="menu-crumb"></div>
+            <div class="line" id="menu-pos"></div>
+          </div>
+          <div id="menu-list" class="menu-list"></div>
         </div>
-        <div id="menu-list" class="menu-list"></div>
       </div>
     </section>
 
-    <!-- Menus in Classic mode: dot-matrix, as the original. On a strip panel, a small
-         status line and the highlighted item; on a television, a list. -->
-    <section id="cmenu" class="screen cmenu">
-      <div class="cmenu-top">
-        <div class="classic-clip"><canvas id="cmenu-crumb"></canvas></div>
-        <canvas id="cmenu-pos"></canvas>
-      </div>
-      <div id="cmenu-rows" class="cmenu-rows"></div>
-    </section>
-
-    <!-- Large text (display simulation layout): the title and artist as large as the
-         panel allows, or one line alternating between them. No artwork. -->
-    <section id="large" class="screen large">
-      <div id="large-title" class="scroller large-title"></div>
-      <div id="large-artist" class="scroller large-artist"></div>
-      <div id="large-single" class="scroller large-single"></div>
-      <div id="large-progress" class="large-progress"><div id="large-bar-fill"></div></div>
-    </section>
-
-    <!-- Mode D: standby clock -->
+    <!-- Standby clock -->
     <section id="clock" class="screen clock">
       <canvas id="clock-time"></canvas>
       <canvas id="clock-date"></canvas>
     </section>
 
-    <!-- Mode E: volume overlay, and short messages -->
+    <!-- Volume and short messages, over whatever is showing -->
     <section id="overlay" class="overlay">
-      <!-- Two lines: "Volume" and the level, then the bar across the full width -->
-      <div id="ov-volume" class="ov-volume">
-        <div class="ov-heading">
-          <div class="ov-label">Volume</div>
-          <div id="ov-number" class="ov-number"></div>
-          <div id="ov-note" class="ov-note"></div>
+      <div class="band">
+        <div class="column">
+          <div class="line" id="ov-line"></div>
+          <!-- Volume: drawn like the progress bar, with the level to its right -->
+          <div class="progress volume" id="ov-volume">
+            <div class="bar"><div class="bar-limit" id="ov-limit"></div><div id="ov-fill" class="bar-fill"></div><canvas id="ov-dots" class="bar-dots"></canvas></div>
+            <div class="line level" id="ov-level"></div>
+          </div>
         </div>
-        <div id="ov-segments" class="ov-segments"></div>
-      </div>
-      <div id="ov-message" class="ov-message"></div>
-      <!-- Classic mode: volume and messages in dot-matrix -->
-      <div id="ov-dots" class="ov-dots">
-        <div class="ov-dots-top"><canvas id="ov-dots-label"></canvas><canvas id="ov-dots-value"></canvas></div>
-        <canvas id="ov-dots-main"></canvas>
       </div>
     </section>
 

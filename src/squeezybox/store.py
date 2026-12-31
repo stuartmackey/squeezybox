@@ -20,7 +20,10 @@ PRESET_SLOTS = 10
 @dataclass
 class RuntimeState:
     room: str = ""
-    display_mode: str = ""
+    display_mode: str = ""  # replaced by the three below; read once to carry it over
+    artwork: str = ""
+    text_size: str = ""
+    typeface: str = ""
     brightness: float | None = None
     clock_show_date: bool | None = None
     theme: str = ""

@@ -1,6 +1,6 @@
 /* Squeezybox appliance display.
-   All sizes derive from --u (one hundredth of the panel height) so every target
-   resolution keeps the same proportions. */
+   All sizes derive from --u (one hundredth of the panel height), directly or through the
+   text role sizes, so every resolution keeps the same proportions. */
 
 @font-face {
   font-family: "Nunito";
@@ -18,7 +18,13 @@
   --active: #70fff4;
   --glow-rgb: 112, 255, 244; /* the colour scheme's glow, as "r, g, b" */
   --glow: 0 0 calc(var(--u) * 0.9) rgba(var(--glow-rgb), 0.35);
-  --u: 5.15px;
+  --u: 4.8px;
+  /* Text role sizes and the slot height as a multiple of the size, set by display.js. */
+  --fs-primary: calc(var(--u) * 32);
+  --fs-secondary: calc(var(--u) * 23);
+  --fs-tertiary: calc(var(--u) * 16);
+  --fs-label: calc(var(--u) * 12);
+  --slot: 1.1;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -49,6 +55,16 @@ body {
   transform-origin: 0 0;
 }
 
+/* Development aid (Shift + O or /dev): a thin line just inside the panel's edge. */
+.stage.outline::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 100;
+  border: 2px solid var(--secondary);
+  pointer-events: none;
+}
+
 .screen {
   position: absolute;
   inset: 0;
@@ -63,46 +79,73 @@ body {
   transition: opacity 220ms ease;
 }
 
-/* ---------- Marquee for long text ---------- */
+/* ---------- Lines ----------
+   Every piece of text is a line with a role. The role sizes (--fs-primary and so on)
+   are set by display.js from --u and the text size, as it also needs them to fit the
+   lines and to size dot-matrix text: a dot-matrix line's capitals are as tall as the
+   text's. A line is one slot high whatever the typeface, so both put text in the same
+   places. Long lines scroll (scroll.js). */
 
-.marquee {
+.line {
   overflow: hidden;
   white-space: nowrap;
-}
-
-.marquee-track {
-  display: inline-block;
-  will-change: transform;
-}
-
-.marquee-track span + span { margin-left: calc(var(--u) * 14); }
-
-.marquee.scrolling .marquee-track {
-  animation: marquee var(--duration, 10s) linear infinite;
-}
-
-@keyframes marquee {
-  0%, 18% { transform: translateX(0); }
-  100% { transform: translateX(var(--distance)); }
-}
-
-/* ---------- Now Playing (Modes B and C) ---------- */
-
-.np {
   display: flex;
   align-items: center;
-  padding: 0 calc(var(--u) * 7.3);
-  gap: calc(var(--u) * 10);
-}
-
-.np-art {
+  min-width: 0;
+  line-height: 1;
   flex: none;
-  width: calc(var(--u) * 85.4);
-  height: calc(var(--u) * 85.4);
-  position: relative;
 }
 
-.np-art img, .np-art-none {
+.line > span { display: inline-block; will-change: transform; }
+.line canvas { display: block; }
+.line > span > canvas { display: inline-block; vertical-align: middle; }
+
+/* A line that continues past the edge fades out there, so a cut word is not misread. */
+.line.overflowing {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 12), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 12), transparent);
+}
+
+.line.primary { font-size: var(--fs-primary); height: calc(var(--fs-primary) * (var(--slot) + 0.3)); margin-block: calc(var(--fs-primary) * -0.15); font-weight: 600; }
+.line.secondary { font-size: var(--fs-secondary); height: calc(var(--fs-secondary) * (var(--slot) + 0.3)); margin-block: calc(var(--fs-secondary) * -0.15); font-weight: 600; }
+.line.tertiary { font-size: var(--fs-tertiary); height: calc(var(--fs-tertiary) * (var(--slot) + 0.3)); margin-block: calc(var(--fs-tertiary) * -0.15); font-weight: 500; }
+.line.label {
+  font-size: var(--fs-label);
+  height: calc(var(--fs-label) * (var(--slot) + 0.3));
+  margin-block: calc(var(--fs-label) * -0.15);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+.line[data-color="primary"] { color: var(--primary); text-shadow: var(--glow); }
+.line[data-color="secondary"] { color: var(--secondary); }
+.line[data-color="muted"] { color: var(--muted); }
+
+/* ---------- Bands: artwork and a column of lines ----------
+   On the panel a band is the full height. On a television (tall) Now Playing and the
+   overlay keep the panel's proportions in a band across the middle; menus use the
+   whole height for more rows. display.js sets each band's height. */
+
+.band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  padding: 0 calc(var(--u) * 4);
+  gap: calc(var(--u) * 7);
+}
+
+.art {
+  flex: none;
+  position: relative;
+  width: calc(var(--u) * 92);
+  height: calc(var(--u) * 92);
+}
+
+.art img, .art-none {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -110,7 +153,7 @@ body {
   object-fit: cover;
 }
 
-.np-art-none {
+.art-none {
   display: none;
   border: calc(var(--u) * 0.35) solid var(--track);
   background:
@@ -118,274 +161,105 @@ body {
     radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 20), var(--track) calc(var(--u) * 20.3) calc(var(--u) * 20.8), transparent calc(var(--u) * 21));
 }
 
-.np.no-art .np-art img { display: none; }
-.np.no-art .np-art-none { display: block; }
+.no-art-image .art img { display: none; }
+.no-art-image .art-none { display: block; }
+.without-art .art { display: none; }
 
-.np-body {
+.column {
   flex: 1;
   min-width: 0;
-  height: calc(var(--u) * 85.4);
   display: flex;
   flex-direction: column;
+  justify-content: center;
 }
 
-.np-top {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: calc(var(--u) * 3);
-  height: calc(var(--u) * 7);
-  font-size: calc(var(--u) * 5);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+/* ---------- Now Playing ---------- */
 
-.np-status { display: inline-flex; align-items: center; gap: calc(var(--u) * 1.6); }
-.np-status svg { height: calc(var(--u) * 3.6); width: auto; fill: var(--muted); }
-
-.np-title {
-  margin-top: calc(var(--u) * 3);
-  font-size: calc(var(--u) * 21);
-  line-height: 1.15;
-  font-weight: 600;
-  color: var(--primary);
-  text-shadow: var(--glow);
-}
-
-.np-artist {
-  margin-top: calc(var(--u) * 0.5);
-  font-size: calc(var(--u) * 10.5);
-  line-height: 1.2;
-  font-weight: 500;
-  color: var(--secondary);
-}
-
-.np-album {
-  margin-top: calc(var(--u) * 1);
-  font-size: calc(var(--u) * 7);
-  line-height: 1.2;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.np-progress {
-  margin-top: auto;
+.progress {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 4);
-  height: calc(var(--u) * 8);
+  flex: none;
 }
 
-.np-progress.hidden { visibility: hidden; }
+/* The times take only their own width, so the gaps either side of the bar are equal;
+   their digits are all the same width, so the bar keeps still as they change. */
+.progress .time { flex: none; font-variant-numeric: tabular-nums; }
+#np-remaining { justify-content: flex-end; }
 
-.np-time {
-  font-size: calc(var(--u) * 6.4);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--secondary);
-  min-width: calc(var(--u) * 16);
-}
-
-.np-time-remaining { color: var(--muted); text-align: right; }
-
-.np-bar {
+/* As on the original Squeezebox: an outlined box as tall as the times' capitals, with
+   the bar inside it: a thin border, a space, the bar (three sevenths of the height), a
+   space and the border. In dot-matrix, the same drawn in dots (display.js). */
+.bar {
+  --bar-step: calc(var(--bar-fs, var(--fs-label)) * 0.705 / 7);
   flex: 1;
-  height: calc(var(--u) * 0.9);
-  background: var(--track);
+  box-sizing: border-box;
+  height: calc(var(--bar-step) * 7);
+  border: calc(var(--bar-step) * 0.5) solid var(--secondary);
   position: relative;
   overflow: hidden;
 }
 
-.np-bar-fill {
+.bar-dots { display: none; }
+/* The dot canvas is sized to the bar (display.js), so it must not size the bar itself. */
+.stage[data-face="dots"] .progress:not(.thin) .bar { border: 0; min-width: 0; overflow: visible; }
+.stage[data-face="dots"] .progress:not(.thin) .bar-fill { display: none; }
+.stage[data-face="dots"] .progress:not(.thin) .bar-dots { display: block; position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
+
+/* Dot-matrix lines: the canvas alone sets the height, without a line of text's strut,
+   so it centres exactly like the bar. */
+.stage[data-face="dots"] .line > span { font-size: 0; line-height: 0; }
+
+.bar-fill {
   position: absolute;
-  inset: 0;
+  inset: calc(var(--bar-step) * 1.5);
   background: var(--active);
   box-shadow: 0 0 calc(var(--u) * 1) rgba(var(--glow-rgb), 0.5);
   transform-origin: 0 50%;
   transform: scaleX(0);
 }
 
-.np.paused .np-title { color: var(--secondary); text-shadow: none; }
-.np.paused .np-bar-fill { background: var(--secondary); box-shadow: none; }
+/* On a television: the artwork at the top, level with the status line and title, and the
+   next tracks with the progress bar at the bottom of the column, which uses the height. */
+.up-next { flex: none; display: flex; flex-direction: column; }
+.tall .np .band { align-items: flex-start; padding-top: calc(var(--u) * 4); }
+.tall .np .column { justify-content: flex-start; }
+.tall .np .up-next, .tall .np:not(.with-next) .progress { margin-top: auto; }
 
-/* Mode C: minimal. Bigger type, small art, no album or times. */
-.np.minimal .np-art { width: calc(var(--u) * 46); height: calc(var(--u) * 46); }
-.np.minimal .np-body { height: auto; justify-content: center; }
-.np.minimal .np-top, .np.minimal .np-album, .np.minimal .np-time { display: none; }
-.np.minimal .np-title { margin-top: 0; font-size: calc(var(--u) * 25); }
-.np.minimal .np-artist { font-size: calc(var(--u) * 12); }
-.np.minimal .np-progress { margin-top: calc(var(--u) * 6); height: calc(var(--u) * 2); }
-.np.minimal .np-bar { height: calc(var(--u) * 0.6); }
-.np.minimal.hide-art .np-art { display: none; }
+/* Without room for the times: only a thin bar. */
+.progress.thin .time { display: none; }
+.progress.thin { height: calc(var(--u) * 2); }
+.progress.thin .bar { height: 100%; border: 0; background: var(--track); }
+.progress.thin .bar-fill { inset: 0; }
 
-/* ---------- Classic (Mode A) ---------- */
+.np.paused .bar-fill { background: var(--secondary); box-shadow: none; }
 
-.classic {
-  padding: calc(var(--u) * 6) calc(var(--u) * 6);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: calc(var(--u) * 3);
-}
+/* ---------- Menus ---------- */
 
-/* Status line, as on the original: "NOW PLAYING (4 OF 13)", then a progress bar and the
-   remaining time on the right. */
-.classic-top {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 4);
-}
+.menu .column { justify-content: space-between; }
+.menu-header { display: flex; justify-content: space-between; gap: calc(var(--u) * 4); flex: none; }
+#menu-crumb { flex: 1; }
+#menu-pos { flex: none; font-variant-numeric: tabular-nums; }
 
-.classic-clip { overflow: hidden; min-width: 0; flex: 1; }
-.classic-main, .classic-sub { flex: 0 0 auto; }
-.classic-scroll { display: inline-block; white-space: nowrap; will-change: transform; }
-/* More specific than ".classic canvas" below, so the loop copy stays on the same line. */
-.classic .classic-scroll canvas { display: inline-block; vertical-align: top; }
-.classic-scroll.scrolling { animation: marquee var(--duration, 10s) linear infinite; }
-
-.classic canvas { display: block; }
-
-.classic-progress {
-  flex: 0 0 auto;
-  width: calc(var(--u) * 26);
-  height: calc(var(--u) * 3.2);
-  border: calc(var(--u) * 0.45) solid var(--secondary, #55c9c5);
-  padding: calc(var(--u) * 0.5);
-  box-sizing: border-box;
-  opacity: 0.9;
-}
-
-.classic-progress div {
-  height: 100%;
-  background: var(--secondary, #55c9c5);
-  clip-path: inset(0 calc(100% - var(--progress, 0%)) 0 0);
-}
-
-.classic.no-progress .classic-progress { display: none; }
-
-/* On a television, the same rows and spacing as a Classic menu (see .cmenu). */
-.classic-list { display: none; }
-.tall .classic { gap: calc(var(--u) * 2.2); }
-.tall .classic-top { margin-bottom: calc(var(--u) * 0.8); }
-.tall .classic-list { display: flex; flex-direction: column; gap: calc(var(--u) * 2.2); }
-/* A gap sets the next tracks apart from the one playing. Only rows below the title
-   move, so the status line and title stay level with the menus. */
-.tall #classic-next { margin-top: calc(var(--u) * 5); }
-
-/* ---------- Classic menus ---------- */
-
-.cmenu {
-  padding: calc(var(--u) * 6);
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: calc(var(--u) * 3);
-}
-
-.cmenu canvas { display: block; }
-.cmenu .classic-scroll canvas { display: inline-block; vertical-align: top; }
-.cmenu-top { display: flex; align-items: center; gap: calc(var(--u) * 4); }
-.cmenu-top canvas#cmenu-pos { flex: none; }
-.cmenu-rows { display: flex; flex-direction: column; gap: calc(var(--u) * 3); }
-.cmenu-row { display: flex; align-items: center; gap: calc(var(--u) * 3); min-width: 0; overflow: hidden; }
-.cmenu-row > canvas:last-child:not(:first-child) { margin-left: auto; flex: none; }
-.tall .cmenu-rows { gap: calc(var(--u) * 2.2); }
-/* On a television, Classic screens start at the top rather than being centred, so the
-   status line and rows stay in place when moving between Now Playing and the menus. */
-.tall .cmenu, .tall .classic { justify-content: flex-start; }
-
-/* ---------- Menu ---------- */
-
-.menu {
-  display: flex;
-  align-items: center;
-  padding: 0 calc(var(--u) * 7.3);
-  gap: calc(var(--u) * 10);
-}
-
-.menu-art {
-  flex: none;
-  width: calc(var(--u) * 85.4);
-  height: calc(var(--u) * 85.4);
-}
-
-.menu-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.menu.no-art .menu-art { display: none; }
-
-.menu-body {
-  flex: 1;
-  min-width: 0;
-  height: calc(var(--u) * 85.4);
-  display: flex;
-  flex-direction: column;
-}
-
-.menu-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: calc(var(--u) * 4);
-  height: calc(var(--u) * 9);
-  font-size: calc(var(--u) * 5.6);
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.menu-crumb { overflow: hidden; text-overflow: ellipsis; }
-.menu-pos { font-variant-numeric: tabular-nums; flex: none; }
-
-.menu-list {
-  position: relative;
-  flex: 1;
-  overflow: hidden;
-}
-
-.menu-rows {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  transition: transform 140ms ease-out;
-}
+.menu-list { position: relative; flex: none; overflow: hidden; }
+.menu-rows { position: absolute; left: 0; right: 0; top: 0; transition: transform 140ms ease-out; }
 
 .menu-row {
   display: flex;
   align-items: center;
-  height: calc(var(--u) * 15);
-  font-size: calc(var(--u) * 9);
-  font-weight: 500;
-  color: var(--muted);
-  white-space: nowrap;
-  padding-left: calc(var(--u) * 5);
+  gap: calc(var(--u) * 4);
+  padding-left: calc(var(--u) * 6);
   position: relative;
 }
 
-.menu-row .menu-title { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.menu-row > .line:first-child { flex: 0 1 auto; }
+.menu-row .end { margin-left: auto; }
+.menu-row.note .line { font-style: italic; }
 
-.menu-row .menu-sub {
-  margin-left: calc(var(--u) * 4);
-  font-size: 0.62em;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 10 auto;
-  min-width: 0;
-}
-
-.menu-row.selected {
-  height: calc(var(--u) * 26);
-  font-size: calc(var(--u) * 15);
-  font-weight: 600;
-  color: var(--primary);
-  text-shadow: var(--glow);
-}
-
-.menu-row.selected .menu-sub { color: var(--secondary); text-shadow: none; }
+/* A subtitle follows a name on its line (the highlighted menu item, Up next), smaller
+   and dimmer. */
+.line .sub { margin-left: 0.6em; font-size: var(--fs-tertiary); color: var(--secondary); text-shadow: none; font-weight: 500; }
+.up-next .line .sub { color: var(--muted); }
 
 /* Selection indicator: a bright bar, visible from across a room. */
 .menu-row.selected::before {
@@ -399,17 +273,7 @@ body {
   box-shadow: 0 0 calc(var(--u) * 1.5) rgba(var(--glow-rgb), 0.6);
 }
 
-.menu-row .menu-more {
-  margin-left: auto;
-  padding-left: calc(var(--u) * 4);
-  flex: none;
-  color: var(--secondary);
-  font-weight: 400;
-}
-
-.menu-row.note { font-style: italic; }
-
-/* ---------- Clock (Mode D) ---------- */
+/* ---------- Standby clock ---------- */
 
 .clock {
   display: flex;
@@ -421,97 +285,33 @@ body {
 
 .clock canvas { display: block; }
 
-/* ---------- Overlay (Mode E and messages) ---------- */
+/* ---------- Overlay: volume and messages ---------- */
 
 .overlay {
   position: absolute;
   inset: 0;
   background: var(--bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
   opacity: 0;
   visibility: hidden;
   transition: opacity 150ms ease, visibility 0s linear 150ms;
 }
 
 .overlay.active { opacity: 1; visibility: visible; transition: opacity 120ms ease; }
+.overlay .column { gap: calc(var(--u) * 4); }
+.overlay.message .line { justify-content: safe center; }
+.overlay.message .volume { display: none; }
 
-.ov-volume {
-  display: none;
-  flex-direction: column;
-  gap: calc(var(--u) * 7);
-  width: 86%;
-}
+/* Volume: "VOLUME" above a bar like the progress bar, at the artist's size, with the
+   level to its right. Past the volume limit the inside of the bar is shaded. */
+.volume { --bar-fs: var(--fs-secondary); }
+.volume .level { justify-content: flex-end; font-variant-numeric: tabular-nums; }
+.bar-limit { position: absolute; top: calc(var(--bar-step) * 1.5); bottom: calc(var(--bar-step) * 1.5); right: calc(var(--bar-step) * 1.5); background: var(--track); }
+.stage[data-face="dots"] .bar-limit { display: none; }
+.overlay.muted .bar-fill { background: var(--muted); box-shadow: none; }
 
-.overlay.volume .ov-volume { display: flex; }
-
-.ov-heading {
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--u) * 7);
-}
-
-.ov-label {
-  font-size: calc(var(--u) * 24);
-  line-height: 1;
-  font-weight: 600;
-  color: var(--secondary);
-}
-
-.ov-number {
-  font-size: calc(var(--u) * 30);
-  line-height: 1;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  text-shadow: var(--glow);
-}
-
-.ov-segments {
-  display: flex;
-  gap: calc(var(--u) * 1.2);
-  height: calc(var(--u) * 14);
-  align-items: stretch;
-}
-
-.ov-segments i {
-  flex: 1;
-  background: var(--track);
-}
-
-.ov-segments i.on {
-  background: var(--active);
-  box-shadow: 0 0 calc(var(--u) * 1.2) rgba(var(--glow-rgb), 0.45);
-}
-
-.ov-segments i.limit { background: transparent; outline: calc(var(--u) * 0.3) solid var(--track); }
-
-.ov-note {
-  margin-left: auto;
-  font-size: calc(var(--u) * 12);
-  font-weight: 600;
-  color: var(--muted);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.overlay.muted .ov-number { color: var(--muted); text-shadow: none; }
-.overlay.muted .ov-segments i.on { background: var(--muted); box-shadow: none; }
-
-.ov-message {
-  max-width: 88%;
-  font-size: calc(var(--u) * 16);
-  font-weight: 600;
-  text-align: center;
-  line-height: 1.15;
-  text-shadow: var(--glow);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
-
-.overlay:not(.message) .ov-message { display: none; }
+/* A change of look (the Hybrid layout leaving its artwork) fades out and back in. */
+.screen.active.fading { opacity: 0; }
+.screen.slow { transition-duration: 700ms; }
 
 /* ---------- Brightness and connection ---------- */
 
@@ -554,158 +354,84 @@ body {
 
 .offline.active { display: block; }
 
-/* ---------- Tall screens (a television) ----------
-   --u is set from the width here, so type matches the strip panel and the extra
-   height goes on bigger artwork and longer lists. */
-
-.np-next { display: none; }
-
-.tall .np-art,
-.tall .menu-art { width: calc(var(--u) * 120); height: calc(var(--u) * 120); }
-/* Level with the artwork; Up next sits at the bottom, above the progress bar. */
-.tall .np-body { height: calc(var(--u) * 120); }
-.tall .np-art-none {
-  background:
-    radial-gradient(circle at 50% 50%, var(--muted) 0 calc(var(--u) * 4), transparent calc(var(--u) * 4.3)),
-    radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 29), var(--track) calc(var(--u) * 29.4) calc(var(--u) * 30), transparent calc(var(--u) * 30.4));
+/* ---------- Typefaces under trial (Shift + F or /dev) ----------
+   Fonts load only when chosen. font-size-adjust draws every face at Nunito's capital
+   height (0.705 of the font size), so sizes and diagnostics stay comparable. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("/static/fonts/AtkinsonHyperlegibleNext.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: block;
 }
-
-.tall .np-next.active {
-  display: block;
-  margin-top: auto;
-  margin-bottom: calc(var(--u) * 4);
+@font-face {
+  font-family: "Lexend";
+  src: url("/static/fonts/Lexend.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: block;
 }
-
-/* The list takes all the free space above it, so the progress bar follows directly. */
-.tall .np-next.active + .np-progress { margin-top: 0; }
-
-.np-next-label {
-  font-size: calc(var(--u) * 5);
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin-bottom: calc(var(--u) * 2.5);
+@font-face {
+  font-family: "Inter";
+  src: url("/static/fonts/Inter.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: block;
 }
-
-.np-next-row {
-  display: flex;
-  align-items: baseline;
-  height: calc(var(--u) * 10);
-  font-size: calc(var(--u) * 7);
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--secondary);
+@font-face {
+  font-family: "Figtree";
+  src: url("/static/fonts/Figtree.ttf") format("truetype");
+  font-weight: 300 900;
+  font-display: block;
 }
-
-.np-next-title { overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
-
-.np-next-sub {
-  margin-left: calc(var(--u) * 4);
-  font-size: 0.75em;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 0 10 auto;
-  min-width: 0;
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("/static/fonts/RedHatDisplay.ttf") format("truetype");
+  font-weight: 300 900;
+  font-display: block;
 }
-
-/* Minimal on a television: artwork above, the title and artist centred beneath it. */
-.tall .np.minimal { flex-direction: column; justify-content: center; gap: calc(var(--u) * 7); }
-.tall .np.minimal .np-art { width: calc(var(--u) * 110); height: calc(var(--u) * 110); }
-.tall .np.minimal .np-body { flex: none; width: 100%; align-items: center; text-align: center; }
-.tall .np.minimal .marquee { max-width: 100%; }
-.tall .np.minimal .np-progress { width: 50%; margin-top: calc(var(--u) * 5); }
-
-/* Four rows above the highlighted one and six below. */
-.tall .menu-body { height: calc(var(--u) * 186); }
-
-/* Minimal menus: no artwork, and only the highlighted item keeps its subtitle. */
-.menu.minimal .menu-art { display: none; }
-.menu.minimal .menu-row:not(.selected) .menu-sub { display: none; }
-
-/* Classic mode overlays: dot-matrix lines instead of the volume bar and message text. */
-.ov-dots { display: none; }
-.overlay.classic .ov-dots {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--u) * 3);
-  width: 100%;
-  padding: 0 calc(var(--u) * 6);
+@font-face {
+  font-family: "Sofia Sans Condensed";
+  src: url("/static/fonts/SofiaSansCondensed.ttf") format("truetype");
+  font-weight: 1 1000;
+  font-display: block;
 }
-.overlay.classic.volume .ov-volume,
-.overlay.classic .ov-message { display: none; }
-.ov-dots canvas { display: block; }
-.ov-dots-top { display: flex; justify-content: space-between; align-items: center; }
-
-/* ---------- Large text (display simulation layout) ----------
-   Type stays one size: long lines scroll (scroll.js) rather than shrink. */
-
-.large {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 calc(var(--u) * 8) calc(var(--u) * 6);
+@font-face {
+  font-family: "Saira";
+  src: url("/static/fonts/Saira.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: block;
 }
-
-.scroller { overflow: hidden; white-space: nowrap; }
-.scroller > span { display: inline-block; will-change: transform; }
-/* A line that continues past the edge fades out there, so a cut word is not misread. */
-.scroller.overflowing {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 16), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--u) * 16), transparent);
+@font-face {
+  font-family: "Barlow Semi Condensed";
+  src: url("/static/fonts/BarlowSemiCondensed-Medium.ttf") format("truetype");
+  font-weight: 400 500;
+  font-display: block;
 }
-
-.large-title {
-  font-size: calc(var(--u) * 38);
-  line-height: 1.15;
-  font-weight: 700;
-  color: var(--primary);
-  text-shadow: var(--glow);
+@font-face {
+  font-family: "Barlow Semi Condensed";
+  src: url("/static/fonts/BarlowSemiCondensed-SemiBold.ttf") format("truetype");
+  font-weight: 600 1000;
+  font-display: block;
 }
-
-.large-artist {
-  margin-top: calc(var(--u) * 1.5);
-  font-size: calc(var(--u) * 27);
-  line-height: 1.2;
-  font-weight: 600;
-  color: var(--secondary);
+@font-face {
+  font-family: "Rajdhani";
+  src: url("/static/fonts/Rajdhani-Medium.ttf") format("truetype");
+  font-weight: 400 500;
+  font-display: block;
 }
-
-.large-single {
-  display: none;
-  font-size: calc(var(--u) * 56);
-  line-height: 1.15;
-  font-weight: 700;
-  color: var(--primary);
-  text-shadow: var(--glow);
-  transition: opacity 500ms ease;
+@font-face {
+  font-family: "Rajdhani";
+  src: url("/static/fonts/Rajdhani-SemiBold.ttf") format("truetype");
+  font-weight: 600 1000;
+  font-display: block;
 }
-
-.large.alternate .large-title, .large.alternate .large-artist { display: none; }
-.large.alternate .large-single { display: block; }
-.large-single.fade { opacity: 0; }
-.large-single.artist { color: var(--secondary); text-shadow: none; }
-.large.paused .large-title { color: var(--secondary); text-shadow: none; }
-
-.large-progress {
-  position: absolute;
-  left: calc(var(--u) * 8);
-  right: calc(var(--u) * 8);
-  bottom: calc(var(--u) * 6);
-  height: calc(var(--u) * 1);
-  background: var(--track);
-}
-
-.large-progress div {
-  height: 100%;
-  background: var(--active);
-  transform-origin: 0 50%;
-  transform: scaleX(0);
-}
-
-.large-progress.hidden { visibility: hidden; }
-
-/* Hybrid layout: the change from artwork to Classic is a slow cross-fade. */
-.stage.slow-fade .screen { transition-duration: 1400ms, 0s; transition-delay: 0s, 1400ms; }
-.stage.slow-fade .screen.active { transition-duration: 1400ms; transition-delay: 0s; }
+body[data-font] { font-size-adjust: cap-height 0.705; }
+body[data-font="atkinson"] { font-family: "Atkinson Hyperlegible Next", "Nunito", sans-serif; }
+body[data-font="lexend"] { font-family: "Lexend", "Nunito", sans-serif; }
+body[data-font="inter"] { font-family: "Inter", "Nunito", sans-serif; }
+body[data-font="figtree"] { font-family: "Figtree", "Nunito", sans-serif; }
+body[data-font="redhat"] { font-family: "Red Hat Display", "Nunito", sans-serif; }
+body[data-font="barlow"] { font-family: "Barlow Semi Condensed", "Nunito", sans-serif; }
+body[data-font="sofia"] { font-family: "Sofia Sans Condensed", "Nunito", sans-serif; }
+body[data-font="saira"] { font-family: "Saira", "Nunito", sans-serif; }
+body[data-font="rajdhani"] { font-family: "Rajdhani", "Nunito", sans-serif; }
+body[data-font="saira"] { font-stretch: 87.5%; }

@@ -4,7 +4,8 @@
 //   /static/display.html?demo=artwork|classic|minimal|clock|menu
 //   &fps=20        measure frame timing for 20 seconds and report it
 //   &long=0        use a short title instead of a long scrolling one
-//   &overlay=volume  show the volume display
+//   &overlay=volume|message  show the volume display or a message (&volume=5 sets the level)
+//   &artwork=on|off|start&text_size=...&typeface=dots  the look (as on the display page)
 
 export class DemoConnection {
   constructor(onState, onStatus, params) {
@@ -15,10 +16,17 @@ export class DemoConnection {
     const state = {
       type: "state",
       view: mode === "menu" ? "menu" : "now_playing",
-      mode: ["classic", "minimal"].includes(mode) ? mode : "artwork",
+      // classic: dot-matrix without artwork; minimal: text without artwork.
+      look: {
+        artwork: ["classic", "minimal"].includes(mode) ? "off" : "on",
+        artwork_seconds: 10,
+        text_size: "normal",
+        typeface: mode === "classic" ? "dots" : "nunito",
+      },
       standby: mode === "clock",
       brightness: 1,
       clock: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, h24: true, show_date: false },
+      multi_room: true,
       room: { id: "demo", name: "Living Room", ip: "", group_id: "g", coordinator_id: "demo", group_names: ["Living Room", "Kitchen"], online: true, is_coordinator: true },
       playback: {
         room_id: "demo", state: "playing", source: "library", elapsed: 138, sampled_at: now, volume: 25, muted: false,
@@ -31,6 +39,11 @@ export class DemoConnection {
           art_url: "/static/demo-art.svg", duration: 1352, station: "",
         },
       },
+      up_next: [
+        { title: "Freight Train, Moving Slow", subtitle: long ? "Godspeed You! Black Emperor" : "Miles Davis", art_url: "" },
+        { title: "Sleep", subtitle: long ? "Godspeed You! Black Emperor" : "Miles Davis", art_url: "" },
+        { title: "Antennas to Heaven", subtitle: "A Guest Artist", art_url: "" },
+      ],
       menu: mode === "menu" ? {
         container_id: "albums", title: "Albums", breadcrumb: ["Music Library", "Albums"], cursor: 1, total: 8, depth: 3,
         items: ["Born to Run", "Brothers in Arms", "Chet Baker Sings", "Kind of Blue"].map((title, index) => ({
@@ -38,11 +51,12 @@ export class DemoConnection {
         })),
       } : null,
       // &overlay=volume shows the volume display (for screenshots).
-      overlay: params.get("overlay") === "volume"
-        ? { kind: "volume", volume: 24, maximum: 60, muted: false, at_limit: false, until: (now + 3600) * 1000 }
-        : null,
+      overlay: {
+        volume: { kind: "volume", volume: Number(params.get("volume") || 24), maximum: 60, muted: false, at_limit: false, until: (now + 3600) * 1000 },
+        message: { kind: "message", text: "Added to the queue: Lift Your Skinny Fists Like Antennas to Heaven", until: (now + 3600) * 1000 },
+      }[params.get("overlay")] || null,
       connection: { ok: true, message: "Demo", backend: "demo" },
-      presets: {}, volume_maximum: 60, resolution: params.get("res") || "1920x515",
+      presets: {}, volume_maximum: 60, resolution: params.get("res") || "1920x480",
       resolutions: {}, server_time: now,
     };
     setTimeout(() => {

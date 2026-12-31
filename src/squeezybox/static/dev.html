@@ -21,20 +21,9 @@
         <iframe id="frame" title="Display preview" tabindex="0"></iframe>
       </div>
       <div class="preview-controls">
-        <label>Resolution
-          <select id="res"></select>
-        </label>
-        <label>Display mode
-          <select id="mode">
-            <option value="artwork">B: Album artwork</option>
-            <option value="classic">A: Classic</option>
-            <option value="minimal">C: Minimal</option>
-          </select>
-        </label>
         <label>Colour
           <select id="theme"></select>
         </label>
-        <label class="check"><input id="tv" type="checkbox"> TV mode</label>
         <label class="grow">Brightness <output id="bright-out"></output>
           <input id="bright" type="range" min="0.05" max="1" step="0.05">
         </label>
@@ -44,29 +33,27 @@
 
     <!-- Physical display simulation: changes what the television shows, from a phone. -->
     <section class="panel sim-panel" id="sim">
-      <h2>Display simulation <span id="sim-state" class="sim-state"></span></h2>
-      <div class="row seg" id="sim-profiles">
-        <button data-profile="small" class="small">8.8"<small>1920×480</small></button>
-        <button data-profile="medium" class="small">11.9"<small>1480×320</small></button>
-        <button data-profile="large" class="small">12.6"<small>1920×515</small></button>
-        <button data-profile="off" class="small">Full screen<small>normal</small></button>
+      <h2>Display <span id="sim-state" class="sim-state"></span></h2>
+      <h3>Television shows</h3>
+      <div class="row seg" id="tv-shows">
+        <button data-shows="panel" class="small">8.8" panel<small>actual size</small></button>
+        <button data-shows="fit" class="small">8.8" panel<small>enlarged to fit</small></button>
+        <button data-shows="fill" class="small">Fill the screen<small>TV mode</small></button>
       </div>
-      <div class="row seg" id="sim-layouts">
-        <button data-layout="current" class="small">Display setting</button>
-        <button data-layout="artwork" class="small">Artwork</button>
-        <button data-layout="classic" class="small">Classic</button>
-        <button data-layout="hybrid" class="small">Hybrid</button>
-        <button data-layout="large" class="small">Large text</button>
-        <button data-layout="standby" class="small">Standby</button>
-      </div>
+      <h3>Artwork</h3>
+      <div class="row seg" id="look-artwork"></div>
+      <h3>Text size</h3>
+      <div class="row seg" id="look-text_size"></div>
+      <h3>Typeface</h3>
+      <div class="row seg" id="look-typeface"></div>
+      <h3>Show</h3>
       <div class="row seg">
-        <button data-toggle="enclosure" class="small">Enclosure</button>
-        <button data-toggle="calibrate" class="small">Calibrate</button>
+        <button data-toggle="outline" class="small">Outline</button>
         <button data-toggle="diagnostics" class="small">Diagnostics</button>
-        <button data-toggle="large_alternate" class="small">Alternate large text</button>
+        <button data-toggle="enclosure" class="small">Enclosure</button>
+        <button data-toggle="calibrate" class="small">Calibration line</button>
       </div>
       <div class="sim-fields">
-        <label>Hybrid artwork (seconds) <input id="sim-hybrid" type="number" min="2" max="120" step="1"></label>
         <label>Television diagonal (inches) <input id="sim-diagonal" type="number" min="10" max="120" step="0.1"></label>
       </div>
       <h3>Calibration <span id="sim-cal-value" class="hint"></span></h3>
@@ -82,8 +69,11 @@
         <button id="sim-measured-apply" class="small">Apply</button>
       </div>
       <p id="sim-screen" class="hint"></p>
-      <p class="hint">On the television's keyboard: Shift + 1, 2, 3 or 4 for the display, Shift + A, C, H, L or S
-        for the layout, Shift + E, K or I for the enclosure, calibration and diagnostics, ? for help.</p>
+      <p class="hint">Artwork, text size and typeface are the device's settings (also in its Settings
+        menu). Diagnostics, the enclosure and the calibration line need the 8.8" panel at actual
+        size. On the television's keyboard: D for dot-matrix or text, S for the next text size,
+        Shift + 1 or 4 for the panel at actual size or not, Shift + O, I, E or K for the outline,
+        diagnostics, enclosure or calibration line, ? for help.</p>
     </section>
 
     <section class="panel remote-panel">
@@ -121,7 +111,8 @@
         <div class="numpad" id="numpad"></div>
         <p class="hint">Number keys: tap to play a preset, hold for 2 seconds to save one.</p>
         <div class="row">
-          <button data-action="display_mode" class="small">Display</button>
+          <button data-action="display_mode" class="small">Dot-matrix</button>
+          <button data-action="text_size" class="small">Text size</button>
           <button data-action="shuffle" class="small">Shuffle</button>
           <button data-action="repeat" class="small">Repeat</button>
         </div>
@@ -142,10 +133,21 @@
 
     <section class="panel">
       <h2>Rooms <button id="rediscover" class="small inline">Rediscover</button></h2>
+      <div id="speakers" class="speakers">
+        <h3>Speakers</h3>
+        <div class="row">
+          <button data-speakers="real" class="small">Real</button>
+          <button data-speakers="simulated" class="small">Simulated</button>
+        </div>
+        <p class="hint">Simulated speakers stand in for the real ones, to try the display
+          on the television: play albums, add to the queue, change the volume. The real
+          speakers are not touched, and the saved room and presets are kept.</p>
+      </div>
       <ul id="rooms" class="rooms"></ul>
       <div id="mock-tools" class="mock-tools">
         <h3>Simulate</h3>
         <div class="row">
+          <button data-mock="buffer" class="small">Sonos: buffering</button>
           <button data-mock="toggle_offline" class="small">Toggle offline</button>
           <button data-mock="next" class="small">Sonos app: next</button>
           <button data-mock="pause" class="small">Sonos app: pause</button>

@@ -41,8 +41,8 @@ LIBRARY_ITEMS = [
     _category("playlists", "Playlists"),
 ]
 
+# Home is loaded by the controller, as its Rooms entry depends on the speakers found.
 STATIC_MENUS: dict[str, list[LibraryItem]] = {
-    "menu:home": HOME_ITEMS,
     "menu:library": LIBRARY_ITEMS,
 }
 
