@@ -158,6 +158,12 @@ class EvdevInput:
             with contextlib.suppress(OSError):
                 os.close(self._fd)
             self._fd = None
+        self._forget_held()
+
+    def _forget_held(self) -> None:
+        """A lost device sends no releases, so nothing must be left counting as held."""
+        self._held.clear()
+        self._back_since = self._ok_since = None
 
     async def _run(self) -> None:
         while True:

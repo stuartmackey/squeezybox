@@ -133,7 +133,7 @@ class SocoBackend(SonosBackend):
             log.warning(self._last_error)
             return []
         for speaker in speakers:
-            self._speakers.setdefault(speaker.uid, speaker)
+            self._speakers[speaker.uid] = speaker  # replacing one at an old address
         return await self.rooms()
 
     async def rooms(self) -> list[Room]:

@@ -78,6 +78,14 @@ def image_host_allowed(url: httpx.URL) -> bool:
     )
 
 
+def raise_if_busy(response: httpx.Response) -> None:
+    """A rate limit or server fault is not an answer, so must not be cached as a miss."""
+    if response.status_code == 429 or response.status_code >= 500:
+        raise httpx.HTTPStatusError(
+            f"HTTP {response.status_code}", request=response.request, response=response
+        )
+
+
 class ArtworkLookup:
     def __init__(self, cache_dir: Path, client: httpx.AsyncClient | None = None) -> None:
         self.cache_dir = cache_dir
@@ -163,17 +171,21 @@ class ArtworkLookup:
 
     async def _lookup(self, key: str, artist: str, album: str) -> tuple[bytes, str] | None:
         search = clean_album(album)
+        failed = False
         for source, finder in (("musicbrainz", self._musicbrainz), ("itunes", self._itunes)):
             try:
                 result = await finder(artist, search)
             except httpx.HTTPError as exc:
                 log.info("Artwork lookup via %s failed for %s - %s: %s",
                          source, artist, search, exc)  # fmt: skip
-                return None  # a network problem: do not record a miss
+                failed = True
+                continue
             if result:
                 log.info("Found artwork for %s - %s via %s", artist, search, source)
                 self._store(key, artist, album, result, source)
                 return result
+        if failed:
+            return None  # not a definite answer: do not record a miss
         log.info("No artwork found for %s - %s", artist, search)
         self._store(key, artist, album, None, "")
         return None
@@ -189,6 +201,7 @@ class ArtworkLookup:
                 MUSICBRAINZ, params={"query": query, "fmt": "json", "limit": "5"}
             )
             self._mb_last = time.monotonic()
+        raise_if_busy(response)
         if response.status_code != 200:
             return []
         matches = []
@@ -230,6 +243,7 @@ class ArtworkLookup:
                 "limit": "10",
             },
         )
+        raise_if_busy(response)
         if response.status_code != 200:
             return None
         for result in response.json().get("results", []):
@@ -252,6 +266,7 @@ class ArtworkLookup:
                 if response.is_redirect:
                     target = target.join(response.headers.get("location", ""))
                     continue
+                raise_if_busy(response)
                 if response.status_code != 200:
                     return None
                 content_type = response.headers.get("content-type", "").split(";")[0].strip()
