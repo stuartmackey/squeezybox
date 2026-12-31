@@ -3,8 +3,12 @@
 // shows: a new track or menu item scrolls again, the same one does not). A line that
 // fits never moves, and is
 // never shrunk to fit. The same for text and dot-matrix lines: the content is whatever
-// `fill` puts in the line's single inline-block span. The animation only changes
-// transform and opacity, which the compositor handles without repainting.
+// `fill` puts in the line's single inline-block span.
+//
+// It slides by its margin, so the browser repaints just what shows in the line. Sliding it
+// by a transform would make the whole line one moving layer, thousands of pixels wide for
+// a long album name, which is the suspected cause of the line going blank on the Pi.
+// The fade is on the container for the same reason: it is only as wide as the line.
 //
 // The container clips (overflow: hidden) and holds that one span.
 
@@ -20,7 +24,7 @@ export function scrollLine(container, key, fill, unit, { scroll = true } = {}) {
   container.dataset.key = fullKey;
   let span = container.firstElementChild;
   if (!span) span = container.appendChild(document.createElement("span"));
-  span.getAnimations().forEach((a) => a.cancel());
+  [...container.getAnimations(), ...span.getAnimations()].forEach((a) => a.cancel());
   fill(span);
   const overflow = span.offsetWidth - container.clientWidth;
   const fits = overflow <= 2 || !container.clientWidth;
@@ -34,18 +38,29 @@ export function scrollLine(container, key, fill, unit, { scroll = true } = {}) {
   const slide = (travel / speed) * 1000;
   const total = START_PAUSE + slide + END_PAUSE + FADE * 2;
   const at = (ms) => ms / total;
-  const end = `translateX(${-travel}px)`;
+  const end = `${-travel}px`;
+  const slideEnd = START_PAUSE + slide;
+  const fadeStart = slideEnd + END_PAUSE;
+  const timing = { duration: total, iterations: 1 };
   span.animate(
     [
-      { offset: 0, transform: "translateX(0)", opacity: 1 },
-      { offset: at(START_PAUSE), transform: "translateX(0)", opacity: 1, easing: "ease-in-out" },
-      { offset: at(START_PAUSE + slide), transform: end, opacity: 1 },
-      { offset: at(START_PAUSE + slide + END_PAUSE), transform: end, opacity: 1 },
-      { offset: at(START_PAUSE + slide + END_PAUSE + FADE), transform: end, opacity: 0 },
-      { offset: at(START_PAUSE + slide + END_PAUSE + FADE), transform: "translateX(0)", opacity: 0 },
-      { offset: 1, transform: "translateX(0)", opacity: 1 },
+      { offset: 0, marginLeft: "0px" },
+      { offset: at(START_PAUSE), marginLeft: "0px", easing: "ease-in-out" },
+      { offset: at(slideEnd), marginLeft: end },
+      { offset: at(fadeStart + FADE), marginLeft: end },
+      { offset: at(fadeStart + FADE), marginLeft: "0px" }, // back while faded out
+      { offset: 1, marginLeft: "0px" },
     ],
-    { duration: total, iterations: 1 },
+    timing,
+  );
+  container.animate(
+    [
+      { offset: 0, opacity: 1 },
+      { offset: at(fadeStart), opacity: 1 },
+      { offset: at(fadeStart + FADE), opacity: 0 },
+      { offset: 1, opacity: 1 },
+    ],
+    timing,
   );
   container.dataset.cycle = String(Math.round(total));
   return total;
