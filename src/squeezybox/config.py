@@ -153,7 +153,7 @@ class SonosConfig:
     # Also allows looking up album release years on MusicBrainz when the tags lack them.
     artwork_lookup: bool = True
     # The music library's folder as this machine sees it (such as the Samba share's path
-    # on the Pi), read for release years and disc numbers. Optional; files are only read.
+    # on the Pi), read for release years, disc numbers and covers. Optional; only ever read.
     music_path: str = ""
     # Look up what Bauer radio stations (Absolute Radio, KISS, Magic, Hits Radio and
     # others) are playing on Bauer's service, as their streams' song details are

@@ -1,12 +1,17 @@
 #!/bin/bash
-# Run Squeezybox on the Raspberry Pi for testing on a TV, from the development machine.
+# Deploy and run Squeezybox on the Raspberry Pi, from the development machine.
+# The usual command is "update"; "mise run deploy" runs the checks first, then that.
+#
+#   deployment/tv-test.sh update   deploy, restart the service and check it is serving
+#   deployment/tv-test.sh restart  restart the service and check it is serving
+#   deployment/tv-test.sh logs-service  show the service log (add -f to follow it)
 #
 #   deployment/tv-test.sh deploy   copy the app to ~/squeezybox on the Pi and install it
 #                                  into a virtual environment there (no system packages)
 #   deployment/tv-test.sh start    start the server and open the display full screen
 #   deployment/tv-test.sh stop     close the display and stop the server
 #   deployment/tv-test.sh status   show what is running
-#   deployment/tv-test.sh logs     show the server log
+#   deployment/tv-test.sh logs     show the log of a server opened with "start"
 #   deployment/tv-test.sh tunnel   open http://localhost:8090/dev here, tunnelled to the Pi
 #   deployment/tv-test.sh remove   stop everything and delete ~/squeezybox from the Pi
 #   deployment/tv-test.sh install  run as an appliance: a user service for the server and
@@ -49,6 +54,27 @@ ir_devices = ["/dev/lirc0"]
 EOF
     fi
     echo "Installed: $(.venv/bin/python -c "import squeezybox, sys; print(sys.version.split()[0])")"
+  '
+}
+
+restart_service() {
+  remote '
+    if ! systemctl --user is-enabled --quiet squeezybox.service 2>/dev/null; then
+      echo "The service is not installed on the Pi: use \"install\", or \"stop\" then \"start\"" >&2
+      exit 1
+    fi
+    systemctl --user restart squeezybox.service || exit 1
+    for i in $(seq 1 60); do
+      if curl -sf -m 1 -o /dev/null http://127.0.0.1:8080/api/state &&
+        systemctl --user is-active --quiet squeezybox.service; then
+        echo "Restarted: the service is active and serving"
+        exit 0
+      fi
+      sleep 1
+    done
+    echo "The service is not responding after restarting. Its log:" >&2
+    journalctl --user -u squeezybox -n 30 --no-pager >&2
+    exit 1
   '
 }
 
@@ -104,6 +130,11 @@ stop() {
 status() {
   remote '
     cd ~/squeezybox 2>/dev/null || { echo "Not deployed"; exit 0; }
+    if systemctl --user is-enabled --quiet squeezybox.service 2>/dev/null; then
+      echo "service: $(systemctl --user is-active squeezybox.service)"
+      pgrep -f "[s]queezybox/chromium-profile" >/dev/null && echo "display: open" || echo "display: closed"
+      exit 0
+    fi
     for name in server chromium; do
       if [ -f $name.pid ] && kill -0 "$(cat $name.pid)" 2>/dev/null; then
         echo "$name: running (pid $(cat $name.pid))"
@@ -162,6 +193,8 @@ uninstall_service() {
 }
 
 case "${1:-}" in
+  update) deploy; restart_service ;;
+  restart) restart_service ;;
   deploy) deploy ;;
   start) start ;;
   stop) stop ;;
@@ -173,7 +206,13 @@ case "${1:-}" in
     ;;
   install) install_service ;;
   uninstall) uninstall_service ;;
-  logs-service) remote 'journalctl --user -u squeezybox -n 60 --no-pager' ;;
+  logs-service)
+    if [ "${2:-}" = "-f" ]; then
+      remote 'journalctl --user -u squeezybox -n 60 -f'
+    else
+      remote 'journalctl --user -u squeezybox -n 60 --no-pager'
+    fi
+    ;;
   remove) uninstall_service; stop; remote 'rm -rf ~/squeezybox && echo "Removed ~/squeezybox"' ;;
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  *) sed -n '2,23p' "$0"; exit 1 ;;
 esac

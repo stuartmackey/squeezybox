@@ -27,6 +27,7 @@ from ..config import Config
 from ..core import Controller
 from ..inputs.actions import REPEATABLE
 from ..inputs.keyboard import build_keymap
+from ..musicfiles import MusicFiles
 from ..sonos.mock import REALISTIC_TRANSITION, MockBackend
 from ..sonos.nowplaying import BauerNowPlaying
 from .artwork import ArtworkError, ArtworkProxy
@@ -70,6 +71,15 @@ def origin_allowed(origin: str | None, host: str | None) -> bool:
     return parts.scheme in ("http", "https") and parts.netloc.lower() == host.lower()
 
 
+def music_files(config: Config, controller: Controller) -> MusicFiles | None:
+    """The music files themselves, for real speakers when this machine can read them."""
+    if controller.backend.name != "real" or not config.sonos.music_path:
+        return None
+    files = MusicFiles(Path(config.sonos.music_path).expanduser())
+    controller.backend.files = files
+    return files
+
+
 DATES_REFRESH_SECONDS = 30 * 60  # tags edited while running are picked up this often
 
 
@@ -107,6 +117,7 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
     speaker_misses: dict[str, float] = {}  # artwork URLs the speaker had none for
     build = static_build()
     dates = album_dates(config, controller, lookup)
+    files = music_files(config, controller)
     if config.sonos.radio_lookup and controller.backend.name == "real":
         controller.radio_lookup = BauerNowPlaying(on_update=controller.request_refresh)
 
@@ -242,6 +253,11 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
     @app.get("/art/proxy", include_in_schema=False)
     async def art_proxy(url: str, artist: str = "", album: str = "") -> Response:
         cache = {"Cache-Control": "max-age=86400"}
+        # The owner's own cover first: speakers do not always serve embedded artwork.
+        if files and proxy.is_allowed(url):
+            own = await asyncio.to_thread(files.artwork, url)
+            if own:
+                return Response(own[0], media_type=own[1], headers=cache)
         failure: ArtworkError | None = None
         if time.monotonic() - speaker_misses.get(url, -3600.0) < 3600:
             failure = ArtworkError(404, "No artwork")

@@ -7,6 +7,7 @@ import pytest
 
 from squeezybox import simulation
 from squeezybox.core import UP_NEXT_COUNT, Controller, in_night_window
+from squeezybox.sonos.backend import BackendError
 from squeezybox.store import Store
 
 LIVING = "RINCON_MOCK_LIVING"
@@ -670,3 +671,35 @@ async def test_mock_reports_transitioning_while_a_track_loads():
     now[0] += 2
     backend.advance()
     assert (await backend.playback(room)).state in ("playing", "paused")
+
+
+async def test_a_list_is_shown_only_once_loaded(controller, backend):
+    """The display can be drawn while a list loads; an empty one made its text jump."""
+    browse = backend.browse
+    shown = []
+
+    async def watched(container_id, start, count):
+        shown.append(controller.snapshot()["menu"])
+        return await browse(container_id, start, count)
+
+    await controller.dispatch("home")
+    backend.browse = watched
+    await controller.navigator.go_to(["menu:library", "albums"])
+    await controller.dispatch("into")
+    assert controller.navigator.current.selected.kind == "track"
+    assert len(shown) >= 2
+    assert all(menu["items"] for menu in shown)
+    assert shown[-1]["container_id"] == "albums"  # still the albums as the tracks load
+
+
+async def test_a_list_that_cannot_be_read_leaves_the_last_one(controller, backend):
+    await controller.navigator.go_to(["menu:library", "albums"])
+    controller.view = "menu"
+
+    async def failing(*_):
+        raise BackendError("Living Room is not responding")
+
+    backend.browse = failing
+    result = await controller.dispatch("into")
+    assert not result["ok"]
+    assert controller.navigator.current.container_id == "albums"

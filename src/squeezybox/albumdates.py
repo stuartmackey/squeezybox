@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from .api.lookup import ArtworkLookup, clean_album, normalise
+from .musicfiles import AUDIO_SUFFIXES
 
 log = logging.getLogger(__name__)
 
-AUDIO_SUFFIXES = {".mp3", ".flac", ".m4a", ".mp4", ".aac", ".ogg", ".oga", ".opus", ".wma"}
 YEAR = re.compile(r"(1[89]\d\d|20\d\d)")
 MISS_RETRY_SECONDS = 30 * 24 * 3600
 

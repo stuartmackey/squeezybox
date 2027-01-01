@@ -42,6 +42,8 @@ class Track:
     station: str = ""
     # A Bauer radio stream's host and path, without its query (see sonos/nowplaying.py).
     stream: str = ""
+    # A problem with the track, shown in place of its album: "File moved or missing".
+    note: str = ""
 
 
 @dataclass

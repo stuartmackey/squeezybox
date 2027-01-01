@@ -20,6 +20,13 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
   hardware brightness.
 * Missing album artwork is looked up online (`api/lookup.py`: MusicBrainz and Cover Art
   Archive, then iTunes), cached in `artwork-cache` beside `state.json`. Real speakers only.
+* With `sonos.music_path` set, covers come first from the music files (embedded, then
+  `cover.jpg`; `musicfiles.py`, read only), as the speaker can return 404 for every
+  cover at once (1 January 2027): it seems to lose the name `raspberrypi`, which the
+  router's DNS does not know. The same covers worked by the Pi's address, and by name again
+  minutes later, so the files and Samba are fine. A queue entry whose file has moved has
+  only a file name: its title and artist are worked out from that, with "File moved or
+  missing" in place of the album.
 * Artists' albums and "All" lists are in release order: years and disc numbers come from
   the music files' tags (`sonos.music_path`, read only; `albumdates.py`), falling back to
   MusicBrainz release years. Sonos sends neither and sorts those lists by title.
@@ -49,7 +56,11 @@ uv run squeezybox            # mock speakers, http://localhost:8080/dev
 uv run squeezybox --real     # real speakers
 uv run pytest
 uv run ruff check src tests && uv run ruff format src tests
+mise run check               # tests, lint and formatting check
+mise run deploy              # check, deploy to the Pi, restart and verify
 ```
+
+Other tasks are in `mise.toml`; the Pi ones call `deployment/tv-test.sh`.
 
 ## Rules that must not be broken
 

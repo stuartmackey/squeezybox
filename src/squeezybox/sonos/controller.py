@@ -18,6 +18,7 @@ from soco import SoCo
 from soco.exceptions import SoCoException
 
 from ..config import SonosConfig
+from ..musicfiles import MusicFiles, from_file_name
 from . import library
 from .backend import BackendError, SonosBackend
 from .discovery import discover_speakers, read_topology
@@ -113,6 +114,7 @@ class SocoBackend(SonosBackend):
         self._discovered = 0
         # Release years for putting albums in date order; set by the app when available.
         self.dates: library.Dates | None = None
+        self.files: MusicFiles | None = None
         self._tunein: Any = None
         self._tunein_cache: dict[str, tuple[float, list[LibraryItem]]] = {}
 
@@ -182,8 +184,7 @@ class SocoBackend(SonosBackend):
 
     # State -----------------------------------------------------------------------------
 
-    @staticmethod
-    def _read_playback(speaker: SoCo, room_id: str) -> Playback:
+    def _read_playback(self, speaker: SoCo, room_id: str) -> Playback:
         transport = speaker.get_current_transport_info()
         track = speaker.get_current_track_info()
         media = speaker.get_current_media_info()
@@ -192,12 +193,19 @@ class SocoBackend(SonosBackend):
         source = SOURCES.get(speaker.music_source_from_uri(uri), "unknown") if uri else "none"
         title = track.get("title") or ""
         artist = track.get("artist") or ""
-        station = stream = ""
+        album = track.get("album") or ""
+        station = stream = note = ""
         if source == "radio":
             station = media.get("channel") or ""
             stream = stream_key(uri)
             if not artist and " - " in title:
                 artist, _, title = title.partition(" - ")
+        elif source == "library" and not artist and not album:
+            named = from_file_name(title, uri)
+            if named:
+                title, artist = named
+                if self.files and self.files.missing(uri):
+                    note = "File moved or missing"
         shuffle, repeat = PLAY_MODES_BACK.get(speaker.play_mode, (False, "none"))
         position = int(track.get("playlist_position") or 0)
         queue_length = speaker.queue_size if source == "library" else 0
@@ -207,11 +215,12 @@ class SocoBackend(SonosBackend):
             track=Track(
                 title=title,
                 artist=artist,
-                album=track.get("album") or "",
+                album=album,
                 art_url=track.get("album_art") or "",
                 duration=parse_hms(track.get("duration")),
                 station=station,
                 stream=stream,
+                note=note,
             ),
             source=source,
             elapsed=parse_hms(track.get("position")),

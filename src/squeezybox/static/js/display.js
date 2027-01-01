@@ -81,11 +81,18 @@ if (!params.has("demo")) {
 
 // ---------- Layout ----------
 
+// What the layout was last sized for. When a television wakes, the browser can report the
+// screen's new size after the window's resize event, or without one, which would leave a
+// simulated panel at the wrong scale; so tick() also looks for changes.
+let sizedFor = "";
+const windowKey = () => [innerWidth, innerHeight, screen.width, screen.height, window.devicePixelRatio].join();
+
 // TV mode fills the window, whatever its size; otherwise the stage is the panel's
 // resolution (or the /dev preview's choice), scaled to fit.
 // With display simulation on, the stage is the simulated panel's native resolution,
 // scaled to its physical size on the television.
 function applySize() {
+  sizedFor = windowKey();
   const key = resolutionOverride || state?.resolution || "1920x480";
   const geo = sim.geometry();
   const mirrored = sim.mirrored(); // the /dev preview showing a simulated panel
@@ -111,10 +118,11 @@ function applySize() {
   if (!params.has("preview")) conn.reportDisplay?.(sim.report(stage));
 }
 
-addEventListener("resize", () => {
+function resized() {
   applySize();
   if (state) renderAll();
-});
+}
+addEventListener("resize", resized);
 
 addEventListener("message", (event) => {
   if (event.origin !== location.origin || !event.data) return;
@@ -377,7 +385,7 @@ function trackText() {
     const hasSong = t.title && t.title !== t.station;
     return { title: t.title || t.station, artist: hasSong ? t.artist : "", album: hasSong ? t.station : "" };
   }
-  return { title: t.title || "Unknown track", artist: t.artist, album: t.album };
+  return { title: t.title || "Unknown track", artist: t.artist, album: t.note || t.album };
 }
 
 // Artwork that failed to load is remembered for a while, so later renders show the
@@ -689,6 +697,7 @@ function elapsedNow(pb) {
 
 function tick() {
   if (!state) return;
+  if (sizedFor !== windowKey()) return resized(); // draws everything, including this
   const pb = state.playback;
   const screen = activeScreen();
   if (screen === "clock") renderClock();

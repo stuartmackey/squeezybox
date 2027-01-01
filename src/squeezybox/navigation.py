@@ -120,28 +120,34 @@ class Navigator:
         return True
 
     async def open(self, item: LibraryItem) -> None:
+        # Shown only once loaded: the display may be drawn at any time, and an empty list
+        # has no artwork, so its text would jump across and back.
+        self.stack.append(await self._opened(item))
+
+    async def _opened(self, item: LibraryItem) -> Screen:
         screen = Screen(item.id, TITLES.get(item.id, item.title), container=item)
-        self.stack.append(screen)
         await self._load(screen)
+        return screen
 
     async def go_to(self, path: list[str]) -> None:
         """Jump to a screen by path from home, e.g. ['menu:library'] or ['favourites'],
         leaving the home cursor on the first step so Back behaves predictably."""
         home = self.stack[0]
-        self.stack = [home]
-        await self.ensure_loaded()
+        if not home.loaded:
+            await self._load(home)
+        stack = [home]
         for container_id in path:
-            parent = self.current
+            parent = stack[-1]
             for i, item in enumerate(parent.items):
                 if item.id == container_id:
                     parent.cursor = i
                     break
-            await self.open(
-                next(
-                    (i for i in parent.items if i.id == container_id),
-                    _category(container_id, TITLES.get(container_id, container_id)),
-                )
+            item = next(
+                (i for i in parent.items if i.id == container_id),
+                _category(container_id, TITLES.get(container_id, container_id)),
             )
+            stack.append(await self._opened(item))
+        self.stack = stack
 
     def back(self) -> bool:
         """Pop a screen. Returns False when already at the home screen."""

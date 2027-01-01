@@ -31,7 +31,8 @@ artwork_hosts = ["i.scdn.co", "mosaic.scdn.co", "cdn-profiles.tunein.com",
 artwork_lookup = true
 # The music library's folder as this machine sees it, such as "/mnt/ssd/Music" for the
 # Samba share on the Pi. Optional: its tags put an artist's albums in release order
-# (the original release date first, then the date) and give disc numbers. Read only.
+# (the original release date first, then the date) and give disc numbers, and its covers
+# (embedded, or cover.jpg beside the music) are used before any other. Read only.
 music_path = ""
 # Look up what Bauer radio stations (Absolute Radio, KISS, Magic, Hits Radio and others)
 # are playing on Bauer's own service, as their streams' song details are unreliable.

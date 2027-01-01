@@ -7,6 +7,7 @@ their DIDL metadata in ``ref`` so they can be queued later, including from prese
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, Protocol
 from urllib.parse import unquote
@@ -16,6 +17,7 @@ from soco import SoCo
 from soco.data_structures import DidlObject, to_didl_string
 from soco.music_library import MusicLibrary
 
+from ..musicfiles import from_file_name
 from .backend import BackendError
 from .models import LibraryItem, Page
 
@@ -220,10 +222,20 @@ def browse(
     return Page(items, total, start)
 
 
+def _queue_item(ml: MusicLibrary, obj: DidlObject, item_id: str) -> LibraryItem:
+    """A queue entry; one for a moved or unreadable file has only the file's name."""
+    item = to_item(ml, obj, item_id=item_id)
+    resources = getattr(obj, "resources", None)
+    named = from_file_name(item.title, resources[0].uri) if resources else None
+    if named and not item.subtitle:
+        return replace(item, title=named[0], subtitle=named[1])
+    return item
+
+
 def queue_page(speaker: SoCo, start: int, count: int) -> Page:
     ml = speaker.music_library
     result = speaker.get_queue(start=start, max_items=count, full_album_art_uri=True)
-    items = [to_item(ml, obj, item_id=f"queue:{start + n}") for n, obj in enumerate(result)]
+    items = [_queue_item(ml, obj, f"queue:{start + n}") for n, obj in enumerate(result)]
     return Page(items, getattr(result, "total_matches", len(items)), start)
 
 

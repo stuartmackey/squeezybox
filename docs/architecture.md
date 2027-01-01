@@ -65,7 +65,13 @@ which backend made them, so mock presets are not sent to real speakers.
 
 **Artwork through a proxy.** The display only loads artwork from the server. The proxy
 accepts discovered speaker addresses on port 1400 and configured HTTPS hosts, refuses
-SVG, limits size and caches in memory.
+SVG, limits size and caches in memory. For library music, when `sonos.music_path` is set,
+the cover comes from the music file itself, then a `cover.jpg` beside it, then the speaker,
+then an online search (`musicfiles.py`, `api/lookup.py`).
+
+**Moved files.** A Sonos queue keeps each file's address from when it was added. If the file
+has moved, the speaker gives only its name, so the title and artist are worked out from that
+and Now Playing says "File moved or missing". The queue is never changed automatically.
 
 **Security model.** Localhost by default; `--lan` for the network. No login, which suits a
 home appliance. State-changing requests must be same-origin (checked on POST and on the

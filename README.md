@@ -63,6 +63,36 @@ uv run ruff format src tests
 
 Tests use simulated speakers and never touch the network.
 
+## Deploying to the Raspberry Pi
+
+```sh
+mise run deploy
+```
+
+This runs the tests and ruff, copies the app to `~/squeezybox` on the Pi, restarts the
+service and checks it is serving. Open pages reload themselves. It deploys the working
+tree, including uncommitted changes, and leaves the Pi's `config.toml` and `state.json`
+alone. Without mise, `deployment/tv-test.sh update` does the same but skips the checks.
+
+It needs the SSH key `~/.ssh/squeezybox_pi`; set `SQUEEZYBOX_PI` (`user@address`) or
+`SQUEEZYBOX_KEY` to use another Pi or key. On a new Pi, run `deployment/tv-test.sh deploy`
+and then `mise run pi:install` once.
+
+## mise tasks
+
+Run `mise trust` once in this folder, then `mise tasks` lists them all:
+
+| Task | What it does |
+|---|---|
+| `mise run dev` / `dev:real` | Run here with simulated / real speakers |
+| `mise run check` | Tests, lint and formatting check |
+| `mise run test`, `lint`, `format` | Each on its own (`format` rewrites files) |
+| `mise run requirements` | Regenerate the Pi's pinned dependencies from `uv.lock` |
+| `mise run deploy` | Check, deploy, restart and verify |
+| `mise run pi:status`, `pi:logs`, `pi:restart` | Look after the service on the Pi |
+| `mise run pi:tunnel` | Open the Pi's `/dev` page here, at http://localhost:8090/dev |
+| `mise run pi:install`, `pi:uninstall` | Start with the Pi's desktop, or stop doing so |
+
 ## Finding speakers
 
 Discovery is read-only. It tries SSDP multicast first, then any remembered or configured

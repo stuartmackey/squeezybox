@@ -1,0 +1,59 @@
+# Tasks for Squeezybox: "mise tasks" lists them, "mise run <task>" runs one.
+# The Pi tasks call deployment/tv-test.sh, which holds all the deployment logic.
+
+[tasks.dev]
+description = "Run with simulated speakers (http://localhost:8080/dev)"
+run = "uv run squeezybox"
+
+[tasks."dev:real"]
+description = "Run with the real Sonos system"
+run = "uv run squeezybox --real"
+
+[tasks.test]
+description = "Run the tests"
+run = "uv run pytest"
+
+[tasks.lint]
+description = "Check lint and formatting"
+run = ["uv run ruff check src tests", "uv run ruff format --check src tests"]
+
+[tasks.format]
+description = "Format the code"
+run = "uv run ruff format src tests"
+
+[tasks.check]
+description = "Run the tests, lint and formatting check"
+depends = ["test", "lint"]
+
+[tasks.requirements]
+description = "Regenerate the Pi's pinned dependencies from uv.lock"
+run = "uv export --quiet --format requirements-txt --frozen --no-dev --no-emit-project -o deployment/requirements.txt"
+
+[tasks.deploy]
+description = "Check, deploy to the Pi, restart the service and verify it"
+depends = ["check"]
+run = "deployment/tv-test.sh update"
+
+[tasks."pi:status"]
+description = "Show what is running on the Pi"
+run = "deployment/tv-test.sh status"
+
+[tasks."pi:logs"]
+description = "Follow the service log on the Pi"
+run = "deployment/tv-test.sh logs-service -f"
+
+[tasks."pi:restart"]
+description = "Restart the service on the Pi and verify it"
+run = "deployment/tv-test.sh restart"
+
+[tasks."pi:tunnel"]
+description = "Open the Pi's /dev page at http://localhost:8090/dev"
+run = "deployment/tv-test.sh tunnel"
+
+[tasks."pi:install"]
+description = "Start Squeezybox with the Pi's desktop (once, on a new Pi)"
+run = "deployment/tv-test.sh install"
+
+[tasks."pi:uninstall"]
+description = "Stop Squeezybox starting with the Pi's desktop"
+run = "deployment/tv-test.sh uninstall"
