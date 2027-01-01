@@ -583,6 +583,39 @@ function renderMenu() {
   const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url || item.covers?.length);
   const menuEl = $("menu");
   menuEl.classList.toggle("without-art", !withArt);
+// The menu's header: the trail of lists opened, and the place in this one. When the trail
+// is too long, whole levels are left out from its start ("… / PEARL JAM / TEN"), as the end
+// says where you are. The last level always shows, fading out if it is too long by itself.
+let trailKey = "";
+let trailFrom = 0; // the first level shown
+function renderTrail(menu, dots) {
+  const crumb = $("menu-crumb");
+  const pos = $("menu-pos");
+  const levels = menu.breadcrumb;
+  const separator = dots ? " / " : "  /  ";
+  const draw = () => {
+    const text = [...(trailFrom ? ["…"] : []), ...levels.slice(trailFrom)].join(separator).toUpperCase();
+    setLine(crumb, "label", "secondary", text, { scroll: false });
+  };
+  const place = (n) => setLine(pos, "label", "secondary", menu.total > 1 ? `${n} OF ${menu.total}` : "", { scroll: false });
+  const key = JSON.stringify([levels, menu.total, size.w, lookKey, $("menu").classList.contains("without-art")]);
+  if (key !== trailKey) {
+    trailKey = key;
+    // Room for the widest place, so the trail does not change while moving down the list.
+    pos.style.minWidth = "";
+    place("0".repeat(String(menu.total).length));
+    pos.style.minWidth = `${pos.offsetWidth}px`;
+    trailFrom = 0;
+    draw();
+    while (crumb.classList.contains("overflowing") && trailFrom < levels.length - 1) {
+      trailFrom += 1;
+      draw();
+    }
+  }
+  place(menu.cursor + 1);
+  draw();
+}
+
   const offered = (withArt && !selected?.art_url && selected?.covers) || [];
   if (!offered.length || gridContainer !== menu.container_id) gridMissing.clear();
   gridContainer = menu.container_id;
@@ -594,9 +627,7 @@ function renderMenu() {
   const column = menuEl.querySelector(".column");
   column.style.height = `${height}px`;
   const dots = look.face === "dots";
-  const crumb = menu.breadcrumb.join(dots ? " / " : "  /  ").toUpperCase();
-  setLine($("menu-crumb"), "label", "secondary", crumb, { scroll: false });
-  setLine($("menu-pos"), "label", "secondary", menu.total > 1 ? `${menu.cursor + 1} OF ${menu.total}` : "", { scroll: false });
+  renderTrail(menu, dots);
 
   const selectedHeight = slotHeight("primary");
   const rowHeight = slotHeight("tertiary") + unit * MIN_GAP;
@@ -817,3 +848,4 @@ function remeasure() {
 }
 document.fonts.ready.then(remeasure);
 document.fonts.addEventListener("loadingdone", remeasure);
+  trailKey = "";

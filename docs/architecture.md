@@ -69,6 +69,10 @@ SVG, limits size and caches in memory. For library music, when `sonos.music_path
 the cover comes from the music file itself, then a `cover.jpg` beside it, then the speaker,
 then an online search (`musicfiles.py`, `api/lookup.py`).
 
+**Menu trail.** When the trail of open lists does not fit, whole levels are dropped from its
+start ("… / PEARL JAM / TEN"), because the end says where you are. Room is kept for the
+widest "n OF n" so the trail stays still while scrolling.
+
 **Moved files.** A Sonos queue keeps each file's address from when it was added. If the file
 has moved, the speaker gives only its name, so the title and artist are worked out from that
 and Now Playing says "File moved or missing". The queue is never changed automatically.
