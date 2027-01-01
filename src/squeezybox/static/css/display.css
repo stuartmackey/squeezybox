@@ -96,7 +96,7 @@ body {
   flex: none;
 }
 
-.line > span { display: inline-block; }
+.line > span { display: inline-block; will-change: transform; }
 .line canvas { display: block; }
 .line > span > canvas { display: inline-block; vertical-align: middle; }
 

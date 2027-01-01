@@ -115,7 +115,8 @@ Other tasks are in `mise.toml`; the Pi ones call `deployment/tv-test.sh`.
 * One layout for every screen and typeface (`display.js`): lines with text roles, each
   a ratio of the text size (`TEXT_SIZES`, `ROLES`). Dot-matrix and text put lines in the
   same places; lines that do not fit the height are dropped, least important first.
-  Long lines scroll (`scroll.js`); messages shrink instead. The look is three settings
+  Long lines scroll (`scroll.js`), each name cut to 48 characters; messages shrink
+  instead. The look is three settings
   (Settings, `/dev`, `[display]` in config.toml): Artwork (on, off, at track start), Text
   size and Typeface (dot-matrix, Nunito or a face under trial, `config.TYPEFACES`). The
   remote's Display button switches dot-matrix and text; Size steps the text size. The

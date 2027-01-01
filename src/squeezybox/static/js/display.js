@@ -186,6 +186,18 @@ function applyLook(next) {
 
 // ---------- Lines ----------
 
+// The most of one name a scrolling line shows. Longer ones (compilation albums, film
+// soundtracks) are cut at a word, so a line never takes long to scroll or grows huge.
+const MAX_CHARS = 48;
+function shorten(text) {
+  const chars = Array.from(text);
+  if (chars.length <= MAX_CHARS) return text;
+  const cut = chars.slice(0, MAX_CHARS).join("");
+  const space = cut.lastIndexOf(" ");
+  const kept = space > MAX_CHARS / 2 ? cut.slice(0, space) : cut;
+  return `${kept.replace(/[\s:;,.([\-·]+$/, "")}…`;
+}
+
 // Draws a line in its role and colour, as text or dot-matrix, with an optional subtitle
 // after it (smaller and dimmer). Long lines scroll unless `scroll` is false; with `fit`,
 // they shrink instead, to no less than half size (for messages, shown only briefly).
@@ -195,6 +207,8 @@ function setLine(el, role, color, text, { sub = "", subRole = "tertiary", subCol
   for (const r of Object.keys(ROLES)) el.classList.toggle(r, r === role);
   el.dataset.color = color;
   const fontPx = roleSize(role);
+  // Messages are left whole: they shrink to fit, and their end matters.
+  if (scroll && !fit) [text, sub] = [shorten(text), sub && shorten(sub)];
   const key = JSON.stringify([look.face, fontPx, color, text, sub, subRole, subColor, joined, fit, mono, themeId, document.body.dataset.font || ""]);
   scrollLine(el, key, (span) => {
     span.style.fontSize = "";
