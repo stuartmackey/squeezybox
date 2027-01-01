@@ -98,9 +98,10 @@ or canvas shadow, drawn statically.
 **TV mode.** A setting (Settings > TV mode, or `display.tv_mode`) separate from the panel
 resolution: the stage takes the window's own size, so any layout fills a television of
 any resolution. The panel resolution applies again when it is off. Screens narrower than
-2.5:1 take `--u` from the width instead (as if the panel were 1920 x 480), so type stays
-the same size and the extra height is used: larger artwork (140 units) at the top beside
-the track's details, an "Up next" list of the next three queue items above the progress
+2.5:1 take `--u` from the width instead (as if the panel were 1920 x 480), with text at 0.68
+of the panel's proportions (`TALL_TEXT`), which are meant for a panel 54 mm high and only
+looked enlarged on a television. The room is used for larger artwork (140 units) at the top
+beside the track's details, the album on its own line, each menu row's artist, an "Up next" list of the next three queue items above the progress
 bar (when they fit; none with shuffle, as queue order is then not play order), and more
 menu rows. The same Artwork, Text size and Typeface settings apply. The overlay keeps a
 panel-shaped band across the middle.

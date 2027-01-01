@@ -19,6 +19,10 @@ const stage = $("stage");
 // Text sizes: the primary role's size, in --u (hundredths of the panel height). On the
 // 8.8" panel one --u is 0.54 mm, so Normal's capitals are about 12 mm high.
 const TEXT_SIZES = { small: 26, normal: 32, large: 40, xlarge: 46 };
+// On a television the same proportions would be enormous, so its text is smaller and the
+// room goes to more rows, the album's own line and each row's artist.
+const TALL_TEXT = 0.68;
+const TALL_ROW_GAP = 4.5; // between menu rows on a television, in --u
 const ROLES = { primary: 1, secondary: 0.72, tertiary: 0.5, label: 0.46 };
 // The height a line takes in the layout, as a multiple of its size. Its box is taller
 // (display.css), so descenders and accents run into the gaps instead of being cut off.
@@ -158,7 +162,7 @@ function currentLook() {
   return { face: typeface === "dots" ? "dots" : "text", typeface, artwork, art, size };
 }
 
-const roleSize = (role) => unit * TEXT_SIZES[look.size] * ROLES[role];
+const roleSize = (role) => unit * TEXT_SIZES[look.size] * ROLES[role] * (tall ? TALL_TEXT : 1);
 const slotHeight = (role) => roleSize(role) * SLOT;
 
 function applyLook(next) {
@@ -511,10 +515,12 @@ function renderNowPlaying() {
   np.classList.toggle("paused", paused);
 
   const status = statusText(pb);
+  const ownAlbum = Boolean(tall && text.artist && text.album);
   const slots = [
     { el: $("np-status"), role: "label", present: Boolean(status), drop: 2, tight: true },
     { el: $("np-title"), role: "primary", present: true },
     { el: $("np-artist"), role: "secondary", present: Boolean(text.artist || text.album) },
+    { el: $("np-album"), role: "tertiary", present: ownAlbum, drop: 1 },
     { el: $("np-progress"), role: "label", present: Boolean(pb?.online && pb.track.duration > 0), drop: 3, progress: true },
   ];
   const bandHeight = unit * ((tall ? TALL_BAND : BAND) + MARGIN * 2);
@@ -522,7 +528,7 @@ function renderNowPlaying() {
   $("np-column").style.height = tall ? `${height}px` : "";
   const { shown, gap } = fitColumn(slots, height);
   for (const s of slots) s.el.style.display = shown.has(s) ? "" : "none";
-  $("np-progress").classList.toggle("thin", slots[3].thin);
+  $("np-progress").classList.toggle("thin", slots.at(-1).thin);
   const columnGap = tall ? unit * MIN_GAP * 2 : gap;
   $("np-column").style.gap = `${columnGap}px`;
   // The status line sits closer to the title (its box's own negative margin, display.css,
@@ -537,7 +543,9 @@ function renderNowPlaying() {
   setLine($("np-title"), "primary", paused ? "secondary" : "primary", text.title);
   // The artist and album share a line, so the album stays at the larger text sizes;
   // the album is dimmer, after a dot.
-  const [first, second] = text.artist ? [text.artist, text.album] : [text.album, ""];
+  // On a television the album has a line of its own.
+  const [first, second] = text.artist ? [text.artist, ownAlbum ? "" : text.album] : [text.album, ""];
+  if (ownAlbum) setLine($("np-album"), "tertiary", "muted", text.album);
   setLine($("np-artist"), "secondary", "secondary", first || "", {
     sub: second ? `· ${second}` : "",
     subRole: "secondary",
@@ -575,14 +583,6 @@ function renderUpNext(height, shown, gap) {
 // Menus: a header line (where you are, and the position), then the highlighted item
 // among dimmer neighbours. Rows keep their places, with empty ones at the ends of the
 // list, so only the content moves. As many neighbours as the height allows.
-function renderMenu() {
-  const menu = state.menu;
-  if (!menu) return;
-  const byIndex = new Map(menu.items.map((item) => [item.index, item]));
-  const selected = byIndex.get(menu.cursor);
-  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url || item.covers?.length);
-  const menuEl = $("menu");
-  menuEl.classList.toggle("without-art", !withArt);
 // The menu's header: the trail of lists opened, and the place in this one. When the trail
 // is too long, whole levels are left out from its start ("… / PEARL JAM / TEN"), as the end
 // says where you are. The last level always shows, fading out if it is too long by itself.
@@ -616,6 +616,14 @@ function renderTrail(menu, dots) {
   draw();
 }
 
+function renderMenu() {
+  const menu = state.menu;
+  if (!menu) return;
+  const byIndex = new Map(menu.items.map((item) => [item.index, item]));
+  const selected = byIndex.get(menu.cursor);
+  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url || item.covers?.length);
+  const menuEl = $("menu");
+  menuEl.classList.toggle("without-art", !withArt);
   const offered = (withArt && !selected?.art_url && selected?.covers) || [];
   if (!offered.length || gridContainer !== menu.container_id) gridMissing.clear();
   gridContainer = menu.container_id;
@@ -630,7 +638,7 @@ function renderTrail(menu, dots) {
   renderTrail(menu, dots);
 
   const selectedHeight = slotHeight("primary");
-  const rowHeight = slotHeight("tertiary") + unit * MIN_GAP;
+  const rowHeight = slotHeight("tertiary") + unit * (tall ? TALL_ROW_GAP : MIN_GAP);
   const space = height - slotHeight("label") - unit * MIN_GAP;
   const neighbours = Math.max(0, Math.floor((space - selectedHeight) / rowHeight));
   const above = Math.floor(neighbours / 2);
@@ -663,7 +671,7 @@ function renderTrail(menu, dots) {
     fills.push(() => {
       if (end) setLine(end, isSelected ? "secondary" : "tertiary", isSelected ? "secondary" : "muted", endText, { scroll: false });
       if (isSelected) setLine(name, "primary", "primary", item.title, { sub: setting ? "" : item.subtitle || "" });
-      else setLine(name, "tertiary", "muted", item.title, { scroll: false });
+      else setLine(name, "tertiary", "muted", item.title, { sub: tall && !setting ? item.subtitle || "" : "", subRole: "label", subColor: "muted", scroll: false });
     });
   }
   list.replaceChildren(rows);
@@ -842,10 +850,10 @@ setInterval(tick, 250);
 // load when first chosen, so this can happen long after the page has started.
 function remeasure() {
   resetScrollers();
+  trailKey = "";
   lastMenuKey = "";
   $("np-next-rows").dataset.key = "";
   if (state) renderAll();
 }
 document.fonts.ready.then(remeasure);
 document.fonts.addEventListener("loadingdone", remeasure);
-  trailKey = "";
