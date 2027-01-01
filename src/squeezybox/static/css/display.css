@@ -235,8 +235,12 @@ body {
 /* On a television: the artwork at the top, level with the status line and title, and the
    next tracks with the progress bar at the bottom of the column, which uses the height. */
 .up-next { flex: none; display: flex; flex-direction: column; }
-.tall .np .band { align-items: flex-start; padding-top: calc(var(--u) * 4); }
-.tall .np .column { justify-content: flex-start; }
+.tall .band { padding-inline: calc(var(--u) * 14); gap: calc(var(--u) * 13); }
+.tall .np .band, .tall .menu .band { align-items: flex-start; padding-top: calc(var(--u) * 14); }
+.tall .np .column, .tall .menu .column { justify-content: flex-start; }
+.tall .np .art { transition: opacity 700ms ease; }
+.tall .np.art-gone .art { opacity: 0; }
+#np-next-rows { display: flex; flex-direction: column; }
 .tall .np .up-next, .tall .np:not(.with-next) .progress { margin-top: auto; }
 
 /* Without room for the times: only a thin bar. */
@@ -268,6 +272,10 @@ body {
 .menu-row > .line:first-child { flex: 0 1 auto; }
 .menu-row .end { margin-left: auto; }
 .menu-row.note .line { font-style: italic; }
+
+/* On a television the bar sits in the margin, so names line up with Now Playing's title. */
+.tall .menu-list { margin-left: calc(var(--u) * -5.5); }
+.tall .menu-row { padding-left: calc(var(--u) * 5.5); }
 
 /* A subtitle follows a name on its line (the highlighted menu item, Up next), smaller
    and dimmer. */

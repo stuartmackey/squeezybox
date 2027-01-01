@@ -98,13 +98,20 @@ or canvas shadow, drawn statically.
 **TV mode.** A setting (Settings > TV mode, or `display.tv_mode`) separate from the panel
 resolution: the stage takes the window's own size, so any layout fills a television of
 any resolution. The panel resolution applies again when it is off. Screens narrower than
-2.5:1 take `--u` from the width instead (as if the panel were 1920 x 480), with text at 0.68
+2.5:1 take `--u` from the width instead (as if the panel were 1920 x 480), with text at 0.55
 of the panel's proportions (`TALL_TEXT`), which are meant for a panel 54 mm high and only
-looked enlarged on a television. The room is used for larger artwork (140 units) at the top
+looked enlarged on a television, and a margin of 14 units. The room is used for larger artwork (140 units) at the top
 beside the track's details, the album on its own line, each menu row's artist, an "Up next" list of the next three queue items above the progress
 bar (when they fit; none with shuffle, as queue order is then not play order), and more
 menu rows. The same Artwork, Text size and Typeface settings apply. The overlay keeps a
 panel-shaped band across the middle.
+
+Every full screen layout uses one frame, so nothing moves between them: artwork, top line
+and text start in the same places on Now Playing and menus, with the selection bar in the
+margin. A list without artwork shows the cover of what is playing. Lists start at the top:
+the highlight moves down to the middle, then the list moves past it. With Artwork off the
+text starts at the left everywhere; with "At track start" only the cover fades. A song's
+artist is left out of a menu when it is the album's or the artist's own list.
 
 **Display simulation.** A temporary evaluation aid (`docs/display-simulation.md`). Its
 settings are runtime state changed by the `set_simulation` action, so the television, a

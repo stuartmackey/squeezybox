@@ -718,3 +718,13 @@ async def test_an_artists_all_list_shows_its_albums_covers(controller, backend, 
     assert all(url.startswith("/art/") for url in everything["covers"])
     controller.snapshot()  # building one must not change the item for the next
     assert controller.navigator.current.items[0].covers[0]["album"] == albums[0]["title"]
+
+
+async def test_a_menu_says_whose_album_it_is(controller):
+    await controller.navigator.go_to(["menu:library", "albums"])
+    assert controller.navigator.view()["artist"] == ""
+    album = controller.navigator.current.selected
+    await controller.navigator.open(album)
+    assert controller.navigator.view()["artist"] == album.subtitle != ""
+    await controller.navigator.go_to(["menu:library", "artists", "artist:miles-davis"])
+    assert controller.navigator.view()["artist"] == "Miles Davis"

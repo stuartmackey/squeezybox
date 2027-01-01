@@ -13,7 +13,7 @@ from typing import Any
 from .sonos.models import LibraryItem, Page
 
 PAGE_SIZE = 50
-WINDOW = 8  # items either side of the cursor sent to the display (tall layouts show more)
+WINDOW = 16  # items either side of the cursor sent to the display (a television shows most)
 
 Loader = Callable[[str, int, int], Awaitable[Page]]
 
@@ -162,6 +162,16 @@ class Navigator:
     def breadcrumb(self) -> list[str]:
         return [s.title for s in self.stack[1:]] or ["Home"]
 
+    def artist(self) -> str:
+        """Whose album or list this is, or "": the display need not repeat it for songs."""
+        for screen in reversed(self.stack):
+            opened = screen.container
+            if opened and opened.kind == "album":
+                return opened.subtitle
+            if opened and opened.kind == "artist":
+                return opened.title
+        return ""
+
     def view(self) -> dict[str, Any]:
         screen = self.current
         lo = max(0, screen.cursor - WINDOW)
@@ -173,6 +183,7 @@ class Navigator:
             "cursor": screen.cursor,
             "total": screen.total,
             "depth": self.depth,
+            "artist": self.artist(),
             "items": [{"index": i, **_display_item(screen.items[i])} for i in range(lo, hi)],
         }
 

@@ -21,8 +21,10 @@ const stage = $("stage");
 const TEXT_SIZES = { small: 26, normal: 32, large: 40, xlarge: 46 };
 // On a television the same proportions would be enormous, so its text is smaller and the
 // room goes to more rows, the album's own line and each row's artist.
-const TALL_TEXT = 0.68;
-const TALL_ROW_GAP = 4.5; // between menu rows on a television, in --u
+const TALL_TEXT = 0.55;
+const TALL_MARGIN = 14; // round the edge of the screen, in --u (also in display.css)
+const TALL_ROW_GAP = 6; // between the rows of a list on a television, in --u
+const TALL_GAP = 4; // between the other lines on a television, in --u
 const ROLES = { primary: 1, secondary: 0.72, tertiary: 0.5, label: 0.46 };
 // The height a line takes in the layout, as a multiple of its size. Its box is taller
 // (display.css), so descenders and accents run into the gaps instead of being cut off.
@@ -257,10 +259,10 @@ function fitColumn(slots, height) {
 
 // Sets a band's height and its artwork's size (the band's, but no larger than TALL_ART);
 // returns the height inside its margins.
-function setBand(screen, height) {
+function setBand(screen, height, margin = MARGIN) {
   const band = $(screen).querySelector(".band");
   band.style.height = `${height}px`;
-  const inner = height - unit * MARGIN * 2;
+  const inner = height - unit * margin * 2;
   const art = band.querySelector(".art");
   if (art) {
     const side = `${Math.min(inner, unit * TALL_ART)}px`;
@@ -269,6 +271,9 @@ function setBand(screen, height) {
   }
   return inner;
 }
+
+// The same frame for every screen on a television.
+const tallBand = (screen) => setBand(screen, Math.min(size.h, unit * (TALL_BAND + TALL_MARGIN * 2)), TALL_MARGIN);
 
 // ---------- Rendering ----------
 
@@ -329,7 +334,8 @@ function artworkPhase() {
     clearTimeout(artworkTimer.timer);
     artworkTimer.timer = setTimeout(() => {
       if (look.artwork !== "start") return;
-      fadeThrough(() => {
+      // On a television only the cover fades (display.css), as nothing else moves.
+      (tall ? (change) => { change(); renderAll(); } : fadeThrough)(() => {
         if (artworkTimer.key === key) artworkTimer.phase = "hidden"; // not a newer track's
       });
     }, (state.look?.artwork_seconds ?? 10) * 1000);
@@ -509,27 +515,29 @@ function renderNowPlaying() {
   const pb = state.playback;
   const text = trackText();
   const art = look.art ? artOrEmpty(pb?.online ? pb.track.art_url : "") : "";
-  np.classList.toggle("without-art", !look.art);
-  showArt("np", "np-art-img", art);
+  // "At track start" on a television: the cover goes but its space stays, as there is room.
+  const keepSpace = tall && look.artwork === "start";
+  np.classList.toggle("without-art", !look.art && !keepSpace);
+  np.classList.toggle("art-gone", !look.art && keepSpace);
+  if (look.art || !keepSpace) showArt("np", "np-art-img", art);
   const paused = Boolean(pb?.online) && pb.state !== "playing";
   np.classList.toggle("paused", paused);
 
   const status = statusText(pb);
   const ownAlbum = Boolean(tall && text.artist && text.album);
   const slots = [
-    { el: $("np-status"), role: "label", present: Boolean(status), drop: 2, tight: true },
+    { el: $("np-status"), role: "label", present: tall || Boolean(status), drop: 2, tight: true },
     { el: $("np-title"), role: "primary", present: true },
     { el: $("np-artist"), role: "secondary", present: Boolean(text.artist || text.album) },
     { el: $("np-album"), role: "tertiary", present: ownAlbum, drop: 1 },
     { el: $("np-progress"), role: "label", present: Boolean(pb?.online && pb.track.duration > 0), drop: 3, progress: true },
   ];
-  const bandHeight = unit * ((tall ? TALL_BAND : BAND) + MARGIN * 2);
-  const height = setBand("np", Math.min(size.h, bandHeight));
+  const height = tall ? tallBand("np") : setBand("np", Math.min(size.h, unit * (BAND + MARGIN * 2)));
   $("np-column").style.height = tall ? `${height}px` : "";
   const { shown, gap } = fitColumn(slots, height);
   for (const s of slots) s.el.style.display = shown.has(s) ? "" : "none";
   $("np-progress").classList.toggle("thin", slots.at(-1).thin);
-  const columnGap = tall ? unit * MIN_GAP * 2 : gap;
+  const columnGap = tall ? unit * TALL_GAP : gap;
   $("np-column").style.gap = `${columnGap}px`;
   // The status line sits closer to the title (its box's own negative margin, display.css,
   // plus the difference from the column's gap).
@@ -561,7 +569,7 @@ function renderUpNext(height, shown, gap) {
   const block = $("np-next");
   const items = tall ? state.up_next || [] : [];
   const used = shown.reduce((sum, s) => sum + (s.thin ? unit * THIN_BAR : slotHeight(s.role)), 0) + gap * shown.length;
-  const rowHeight = slotHeight("tertiary");
+  const rowHeight = slotHeight("tertiary") + unit * TALL_ROW_GAP; // as in menus
   const count = Math.min(items.length, Math.floor((height - used - slotHeight("label")) / rowHeight));
   block.style.display = count > 0 ? "" : "none";
   $("np").classList.toggle("with-next", count > 0);
@@ -574,6 +582,9 @@ function renderUpNext(height, shown, gap) {
   rows.dataset.key = key;
   const lines = items.slice(0, count).map(() => Object.assign(document.createElement("div"), { className: "line" }));
   rows.replaceChildren(...lines);
+  rows.style.rowGap = `${unit * TALL_ROW_GAP}px`;
+  block.style.gap = `${unit * TALL_GAP}px`;
+  block.style.marginBottom = `${unit * (TALL_ROW_GAP - TALL_GAP)}px`;
   items.slice(0, count).forEach((item, i) => {
     const sub = item.subtitle && item.subtitle !== artist ? item.subtitle : "";
     setLine(lines[i], "tertiary", "secondary", item.title, { sub, scroll: false });
@@ -586,6 +597,7 @@ function renderUpNext(height, shown, gap) {
 // The menu's header: the trail of lists opened, and the place in this one. When the trail
 // is too long, whole levels are left out from its start ("… / PEARL JAM / TEN"), as the end
 // says where you are. The last level always shows, fading out if it is too long by itself.
+let lastMenuFirst = 0; // the list's first row shown
 let trailKey = "";
 let trailFrom = 0; // the first level shown
 function renderTrail(menu, dots) {
@@ -621,7 +633,11 @@ function renderMenu() {
   if (!menu) return;
   const byIndex = new Map(menu.items.map((item) => [item.index, item]));
   const selected = byIndex.get(menu.cursor);
-  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url || item.covers?.length);
+  const listHasArt = menu.items.some((item) => item.art_url || item.covers?.length);
+  // On a television a list without artwork shows the cover of what is playing, so the text
+  // is in the same place on every screen.
+  const withArt = look.artwork !== "off" && (listHasArt || tall);
+  const playingArt = tall && !listHasArt && state.playback?.online ? state.playback.track.art_url : "";
   const menuEl = $("menu");
   menuEl.classList.toggle("without-art", !withArt);
   const offered = (withArt && !selected?.art_url && selected?.covers) || [];
@@ -629,9 +645,9 @@ function renderMenu() {
   gridContainer = menu.container_id;
   const covers = offered.filter((url) => !gridMissing.has(url));
   showGrid(covers);
-  if (!covers.length) showArt("menu", "menu-art-img", withArt ? artOrEmpty(selected?.art_url) : "");
+  if (!covers.length) showArt("menu", "menu-art-img", withArt ? artOrEmpty(selected?.art_url || playingArt) : "");
 
-  const height = setBand("menu", size.h);
+  const height = tall ? tallBand("menu") : setBand("menu", size.h);
   const column = menuEl.querySelector(".column");
   column.style.height = `${height}px`;
   const dots = look.face === "dots";
@@ -639,21 +655,29 @@ function renderMenu() {
 
   const selectedHeight = slotHeight("primary");
   const rowHeight = slotHeight("tertiary") + unit * (tall ? TALL_ROW_GAP : MIN_GAP);
-  const space = height - slotHeight("label") - unit * MIN_GAP;
+  const headerGap = unit * (tall ? TALL_GAP : MIN_GAP); // on a television, as Now Playing's title
+  column.style.gap = tall ? `${headerGap}px` : "";
+  const space = height - slotHeight("label") - headerGap;
   const neighbours = Math.max(0, Math.floor((space - selectedHeight) / rowHeight));
   const above = Math.floor(neighbours / 2);
-  const below = neighbours - above;
+  // On the panel the highlight stays in the middle. On a television a list starts at the
+  // top: the highlight moves down to the middle, and then the list moves past it.
+  const first = tall
+    ? Math.max(0, Math.min(menu.cursor - above, menu.total - 1 - neighbours))
+    : menu.cursor - above;
   const list = $("menu-list");
   list.style.height = `${selectedHeight + neighbours * rowHeight}px`;
 
   const key = JSON.stringify([menu.container_id, menu.depth, menu.cursor, menu.items, neighbours, lookKey, themeId]);
   if (key === lastMenuKey) return;
   const previous = lastMenuKey ? JSON.parse(lastMenuKey) : null;
+  const moved = first - lastMenuFirst;
   lastMenuKey = key;
+  lastMenuFirst = first;
 
   const rows = Object.assign(document.createElement("div"), { className: "menu-rows" });
   const fills = [];
-  for (let i = menu.cursor - above; i <= menu.cursor + below; i++) {
+  for (let i = first; i <= first + neighbours; i++) {
     const item = byIndex.get(i);
     const isSelected = i === menu.cursor;
     const row = Object.assign(document.createElement("div"), { className: "menu-row" });
@@ -666,23 +690,25 @@ function renderMenu() {
     row.append(name);
     // A setting's value, or an arrow on an item that opens, sits at the end of the row.
     const setting = item.kind === "setting" && item.subtitle;
+    // On a television a song's artist shows only when it is not the album's or the list's.
+    const known = tall && item.kind === "track" && item.subtitle === menu.artist;
+    const sub = setting || known ? "" : item.subtitle || "";
     const endText = setting ? item.subtitle : isSelected && item.browsable ? (dots ? ">" : "›") : "";
     const end = endText ? row.appendChild(Object.assign(document.createElement("div"), { className: "line end" })) : null;
     fills.push(() => {
       if (end) setLine(end, isSelected ? "secondary" : "tertiary", isSelected ? "secondary" : "muted", endText, { scroll: false });
-      if (isSelected) setLine(name, "primary", "primary", item.title, { sub: setting ? "" : item.subtitle || "" });
-      else setLine(name, "tertiary", "muted", item.title, { sub: tall && !setting ? item.subtitle || "" : "", subRole: "label", subColor: "muted", scroll: false });
+      if (isSelected) setLine(name, "primary", "primary", item.title, { sub });
+      else setLine(name, "tertiary", "muted", item.title, { sub: tall ? sub : "", subRole: "label", subColor: "muted", scroll: false });
     });
   }
   list.replaceChildren(rows);
   for (const fill of fills) fill(); // once in place, so widths are known
 
-  // Slide one row when moving within the same list.
+  // Slide when the list moves by one row.
   if (previous && previous[0] === menu.container_id && previous[1] === menu.depth) {
-    const delta = menu.cursor - previous[2];
-    if (Math.abs(delta) === 1) {
+    if (Math.abs(moved) === 1) {
       rows.style.transition = "none";
-      rows.style.transform = `translateY(${delta * rowHeight}px)`;
+      rows.style.transform = `translateY(${moved * rowHeight}px)`;
       rows.getBoundingClientRect();
       rows.style.transition = "";
       rows.style.transform = "translateY(0)";
