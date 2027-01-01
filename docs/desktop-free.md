@@ -62,7 +62,8 @@ still read its own receivers, so one Pi doing everything works as before.
 
 ## Phase 2: Zero trial
 
-An evening's work on a spare card. Nothing on the Pi 4 changes. The Cog options below are
+The Zero is connected to the television, whose remote is the input for now: there is no
+spare infrared receiver yet. An evening's work on a spare card. Nothing on the Pi 4 changes. The Cog options below are
 from its documentation and have not been tried here: check them with `cog --help`.
 
 1. With Raspberry Pi Imager, write Raspberry Pi OS Lite (32-bit for a Zero W, 64-bit for a
@@ -71,7 +72,7 @@ from its documentation and have not been tried here: check them with `cog --help
 
    ```sh
    cat /proc/device-tree/model; uname -m
-   sudo apt update && sudo apt install cog
+   sudo apt update && sudo apt install cog v4l-utils   # v4l-utils has cec-ctl, for the TV remote
    ```
 
 3. Copy the browser files from the development machine, to test without the network:
@@ -102,7 +103,35 @@ from its documentation and have not been tried here: check them with `cog --help
    cog --platform=drm http://PI4_ADDRESS:8080/display
    ```
 
-7. Leave it running overnight, then check memory again. Turn the Wi-Fi off and on once and
+7. Try the television's remote, which arrives over HDMI-CEC. Select the Zero's input on the
+   television, then, from `~/squeezybox-src`, announce the Zero and find its input device:
+
+   ```sh
+   cec-ctl -d /dev/cec0 --playback --osd-name "Squeezybox Zero"
+   cec-ctl -d /dev/cec0 | grep "Physical Address"
+   cec-ctl -d /dev/cec0 --active-source phys-addr=ADDRESS_FROM_ABOVE
+   grep . /sys/class/input/event*/device/name
+   ```
+
+   The Pi 4's device is called `vc4-hdmi-0`. A Zero has one HDMI port, so its name may
+   differ: put whatever is listed in `config.toml` there, then start the input program:
+
+   ```toml
+   [input]
+   server = "http://PI4_ADDRESS:8080"
+   devices = ["vc4-hdmi"]
+   ```
+
+   ```sh
+   PYTHONPATH=. python3 -m squeezybox.inputs --config config.toml
+   ```
+
+   Try the arrows, OK (a tap plays, a hold adds to the queue) and Back. The television keeps
+   its volume and channel buttons, so Up and Down change the volume on Now Playing.
+
+   If the Pi 4 is still connected to the same television, do not restart its server during
+   the trial: on starting, it announces itself and can switch the television back to it.
+8. Leave it running overnight, then check memory again. Turn the Wi-Fi off and on once and
    see whether the page reconnects.
 
 If Cog cannot use the screen directly, try it inside Cage before giving up on WPE.

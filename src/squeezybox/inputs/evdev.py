@@ -115,6 +115,10 @@ def find_device(name_or_path: str) -> Path | None:
 
 
 class EvdevInput:
+    # A TV keeps its remote's volume buttons for itself, so on Now Playing, where they have
+    # nothing to move through, Up and Down change the volume instead (see core.py).
+    arrows_set_volume = True
+
     def __init__(
         self,
         device: str,
@@ -213,6 +217,10 @@ class EvdevInput:
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
 
+    def _arrow_args(self, action: str) -> dict[str, Any]:
+        arrow = action in (Action.UP, Action.DOWN)
+        return {"volume": True} if arrow and self.arrows_set_volume else {}
+
     def handle_key(self, code: int, value: int) -> None:
         """value: 1 press, 0 release, 2 auto-repeat."""
         self.handle_named(KEY_NAMES.get(code, f"KEY_{code}"), value, f"evdev:{code}")
@@ -243,11 +251,11 @@ class EvdevInput:
         if value == 1:
             self.record(name, code, action)
             if action:
-                self._fire(action)
+                self._fire(action, self._arrow_args(action))
             if action == Action.BACK:
                 self._back_since = self.clock()
         elif value == 2 and action and Action(action) in REPEATABLE:
-            self._fire(action)
+            self._fire(action, self._arrow_args(action))
         elif value == 0 and action == Action.BACK:
             self._back_since = None
 

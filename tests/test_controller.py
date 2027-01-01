@@ -728,3 +728,31 @@ async def test_a_menu_says_whose_album_it_is(controller):
     assert controller.navigator.view()["artist"] == album.subtitle != ""
     await controller.navigator.go_to(["menu:library", "artists", "artist:miles-davis"])
     assert controller.navigator.view()["artist"] == "Miles Davis"
+
+
+async def test_tv_remote_arrows_set_the_volume_on_now_playing(controller):
+    start = controller.playback.volume
+    await controller.dispatch("up", {"volume": True})
+    await controller.dispatch("up", {"volume": True})
+    assert controller.view == "now_playing" and controller.playback.volume == start + 2
+    await controller.dispatch("down", {"volume": True})
+    assert controller.playback.volume == start + 1
+    # In a menu they move the highlight, and other remotes' arrows still open the menu.
+    await controller.dispatch("home")
+    cursor = controller.navigator.current.cursor
+    await controller.dispatch("down", {"volume": True})
+    assert controller.navigator.current.cursor == cursor + 1
+    await controller.dispatch("now_playing")
+    await controller.dispatch("up")
+    assert controller.view == "menu" and controller.playback.volume == start + 1
+
+
+async def test_tv_remote_arrows_respect_the_limit_and_only_wake_from_standby(controller):
+    controller.config.volume.maximum = controller.playback.volume + 1
+    for _ in range(3):
+        await controller.dispatch("up", {"volume": True})
+    assert controller.playback.volume == controller.config.volume.maximum
+    controller.standby = True
+    await controller.dispatch("down", {"volume": True})
+    assert not controller.standby
+    assert controller.playback.volume == controller.config.volume.maximum

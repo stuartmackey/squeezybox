@@ -17,7 +17,7 @@ class Action(StrEnum):
     ADD = "add"  # add the selected item to the queue
     INTO = "into"
     BACK = "back"
-    UP = "up"
+    UP = "up"  # arg: volume (bool), from a remote without volume buttons: see core.py
     DOWN = "down"
     VOLUME_UP = "volume_up"
     VOLUME_DOWN = "volume_down"

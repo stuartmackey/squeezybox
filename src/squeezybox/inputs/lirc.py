@@ -123,6 +123,8 @@ def decode_nec(durations: list[int]) -> int | str | None:
 class LircInput(EvdevInput):
     """Reads an infrared receiver in raw (mode2) form and decodes NEC remotes."""
 
+    arrows_set_volume = False  # these remotes have volume buttons of their own
+
     def __init__(self, device: str, *args: Any, **kwargs: Any) -> None:
         keymap = {**SLIM_KEYMAP, **(kwargs.pop("keymap", None) or {})}
         super().__init__(device, *args, keymap=keymap, **kwargs)

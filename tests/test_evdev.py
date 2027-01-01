@@ -125,3 +125,13 @@ async def test_ok_tap_plays_and_hold_adds(clock):
     remote.handle_key(352, 0)
     await settle()
     assert [a for a, _ in rec.actions] == ["play", "add"]
+
+
+async def test_tv_remote_arrows_may_set_the_volume(clock):
+    rec = Recorder()
+    remote = EvdevInput("test", rec.dispatch, rec.record, clock=clock)
+    remote.handle_key(103, 1)  # up
+    remote.handle_key(103, 2)
+    remote.handle_key(106, 1)  # right
+    await settle()
+    assert rec.actions == [("up", {"volume": True}), ("up", {"volume": True}), ("into", {})]

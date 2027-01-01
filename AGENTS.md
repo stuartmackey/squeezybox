@@ -132,7 +132,9 @@ Other tasks are in `mise.toml`; the Pi ones call `deployment/tv-test.sh`.
   services unless `install` is used). The Toshiba TV's remote arrives over HDMI-CEC as `/dev/input/event0`
   (`vc4-hdmi-0`), read by `inputs/evdev.py`. The TV keeps its volume buttons and sends
   CEC "pause" for both Play and Pause, so that key toggles. Channel up and down are not
-  forwarded (they change the TV's source), so the TV remote cannot set Sonos volume.
+  forwarded (they change the TV's source), so the TV remote sets Sonos
+  volume with Up and Down on Now Playing instead (Left opens the menu). Other remotes' and
+  the keyboard's Up and Down still open the menu there.
 * TV mode (Settings > TV mode, saved in `state.json`) makes the display fill the TV
   whatever its resolution; it is on for the Pi on the Toshiba TV. The panel resolution in
   `config.toml` applies when it is off.

@@ -963,6 +963,8 @@ class Controller:
     async def _do_up(self, args: dict[str, Any]) -> str:
         if self.view == "menu":
             await self.navigator.move(-1)
+        elif args.get("volume"):
+            return await self._change_volume(+1)
         else:
             await self._show_menu()  # from Now Playing, Up and Down open the menu
         return ""
@@ -970,6 +972,8 @@ class Controller:
     async def _do_down(self, args: dict[str, Any]) -> str:
         if self.view == "menu":
             await self.navigator.move(+1)
+        elif args.get("volume"):
+            return await self._change_volume(-1)
         else:
             await self._show_menu()
         return ""

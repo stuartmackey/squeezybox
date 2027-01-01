@@ -126,3 +126,10 @@ async def test_hold_survives_missed_repeats(clock):
     await settle()
     assert ("preset_recall", {"slot": 1}) not in rec.actions
     assert rec.actions[-1] == ("preset_save", {"slot": 1})
+
+
+async def test_arrows_never_set_the_volume(clock):
+    rec, remote = make(clock)
+    remote.handle_named("SLIM_UP", 1, "ir:0x7689e01f")
+    await settle()
+    assert rec.actions == [("up", {})]
