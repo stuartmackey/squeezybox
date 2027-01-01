@@ -422,8 +422,22 @@ class MockBackend(SonosBackend):
     def _artist_item(self, name: str) -> LibraryItem:
         sid = f"artist:{_slug(name)}"
         return LibraryItem(
-            id=sid, title=name, kind="artist", browsable=True, playable=True, ref={"mock": sid}
+            id=sid,
+            title=name,
+            kind="artist",
+            browsable=True,
+            playable=True,
+            ref={"mock": sid},
+            covers=self._covers(_slug(name)),
         )
+
+    def _covers(self, artist: str) -> list[dict[str, str]]:
+        albums = [self._album_item(a) for a in data.ALBUMS if _slug(a["artist"]) == artist]
+        return [
+            {"art_url": a.art_url, "artist": a.subtitle, "album": a.title}
+            for a in albums
+            if a.art_url
+        ][:4]
 
     def _track_item(self, entry: _Entry, item_id: str | None = None) -> LibraryItem:
         return LibraryItem(
@@ -501,7 +515,23 @@ class MockBackend(SonosBackend):
         if container_id == "tunein:mock-uk":
             return [self._radio_item(r) for r in data.RADIO]
         if kind == "artist":
-            return [self._album_item(a) for a in data.ALBUMS if _slug(a["artist"]) == key]
+            albums = [self._album_item(a) for a in data.ALBUMS if _slug(a["artist"]) == key]
+            if len(albums) < 2:
+                return albums
+            # As on real speakers: everything by the artist, with no artwork of its own.
+            everything = LibraryItem(
+                id=f"all:{key}",
+                title="All",
+                kind="playlist",
+                browsable=True,
+                playable=True,
+                ref={"mock": container_id},
+                covers=self._covers(key),
+            )
+            return [everything, *albums]
+        if kind == "all":
+            entries = self._tracks_for(f"artist:{key}")
+            return [self._track_item(e, f"{container_id}/{n}") for n, e in enumerate(entries)]
         if kind == "genre":
             names = sorted({a["artist"] for a in data.ALBUMS if _slug(a["genre"]) == key})
             return [self._artist_item(n) for n in names]

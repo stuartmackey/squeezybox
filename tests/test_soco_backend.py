@@ -299,6 +299,122 @@ def test_artist_albums_in_release_order():
     assert [a.title for a in ordered] == ["All", "Sgt. Pepper", "Abbey Road", "Help!"]
 
 
+class ArtistLibrary:
+    """An artist's list: "All" and some albums, with a number of tracks in each."""
+
+    def __init__(self, albums, everything):
+        root = "A:ALBUMARTIST/Beatles"
+        entries = [
+            SimpleNamespace(
+                item_id=f"{root}/", title="All", item_class="object.container.playlistContainer"
+            )
+        ]
+        self.counts = {f"{root}/": everything}
+        for title, tracks in albums:
+            album_id = f"{root}/{title}"
+            self.counts[album_id] = tracks
+            entries.append(
+                SimpleNamespace(
+                    item_id=album_id,
+                    title=title,
+                    creator="Beatles",
+                    album_art_uri=f"/getaa?u={title}",
+                    item_class="object.container.album.musicAlbum",
+                )
+            )
+        self.entries = entries
+
+    def browse(self, item, start=0, max_items=100):
+        if item.item_id in self.counts:
+            return FakeResult([object()], self.counts[item.item_id])
+        return FakeResult(self.entries[start : start + max_items], len(self.entries))
+
+    def build_album_art_full_uri(self, uri):
+        return f"http://speaker:1400{uri}"
+
+
+def artist_page(monkeypatch, albums, everything, start=0):
+    from squeezybox.sonos import library
+
+    monkeypatch.setattr(library, "to_didl_string", lambda obj: "")
+    speaker = SimpleNamespace(music_library=ArtistLibrary(albums, everything))
+    return library.browse(speaker, "A:ALBUMARTIST/Beatles", start, 50, FakeDates())
+
+
+def test_all_is_left_out_when_it_repeats_the_only_album(monkeypatch):
+    page = artist_page(monkeypatch, [("Help!", 14)], 14)
+    assert [i.title for i in page.items] == ["Help!"] and page.total == 1
+
+
+def test_all_is_kept_when_it_holds_more_than_the_only_album(monkeypatch):
+    page = artist_page(monkeypatch, [("Help!", 14)], 15)
+    assert [i.title for i in page.items] == ["All", "Help!"]
+    assert [c["album"] for c in page.items[0].covers] == ["Help!"]
+
+
+def test_all_has_the_covers_of_the_first_four_albums(monkeypatch):
+    albums = [(t, 10) for t in ("Abbey Road", "Help!", "Let It Be", "Revolver", "Sgt. Pepper")]
+    everything, *rest = artist_page(monkeypatch, albums, 50).items
+    assert [c["album"] for c in everything.covers] == [
+        "Sgt. Pepper",  # by release year, then those without one
+        "Abbey Road",
+        "Help!",
+        "Let It Be",
+    ]
+    assert everything.covers[0]["art_url"] == "http://speaker:1400/getaa?u=Sgt. Pepper"
+    assert len(rest) == 5 and not any(i.covers for i in rest)
+
+
+class ArtistsLibrary:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.reads = []
+
+    def browse(self, item, start=0, max_items=100):
+        self.reads.append(item.item_id)
+        if item.item_id == "A:ALBUM":
+            if self.fail:
+                raise OSError("no reply")
+            made = [("Beatles", t) for t in ("Abbey Road", "Help!", "Sgt. Pepper")]
+            entries = [
+                SimpleNamespace(
+                    item_id=f"A:ALBUM/{title}",
+                    title=title,
+                    creator=creator,
+                    album_art_uri=f"/getaa?u={title}",
+                    item_class="object.container.album.musicAlbum",
+                )
+                for creator, title in made
+            ]
+        else:
+            entries = [
+                SimpleNamespace(
+                    item_id=f"A:ALBUMARTIST/{name}",
+                    title=name,
+                    item_class="object.container.person.musicArtist",
+                )
+                for name in ("Beatles", "Nobody")
+            ]
+        return FakeResult(entries[start : start + max_items], len(entries))
+
+    def build_album_art_full_uri(self, uri):
+        return f"http://speaker:1400{uri}"
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_artists_have_their_albums_covers(monkeypatch, fail):
+    from squeezybox.sonos import library
+
+    monkeypatch.setattr(library, "to_didl_string", lambda obj: "")
+    dates = SimpleNamespace(year=lambda _, album: FakeDates.years.get(album.casefold()))
+    ml = ArtistsLibrary(fail)
+    page = library.browse(SimpleNamespace(music_library=ml), "artists", 0, 50, dates)
+    assert [i.title for i in page.items] == ["Beatles", "Nobody"]
+    covers = [[c["album"] for c in i.covers] for i in page.items]
+    assert covers == ([[], []] if fail else [["Sgt. Pepper", "Abbey Road", "Help!"], []])
+    assert ml.reads.count("A:ALBUM") == 1
+
+
 def test_artist_ids():
     from squeezybox.sonos import library
 

@@ -436,6 +436,45 @@ function showArt(screen, id, url) {
   $(screen).classList.toggle("no-art-image", !url || Boolean(img.dataset.slow));
 }
 
+// An item's albums' covers, for an artist or their "All" list: one fills the space, and
+// two to four go in a grid of four, repeated to fill it. They replace what is showing once
+// they are ready, or after ART_WAIT_MS. A cover that cannot be loaded is left out, and the
+// others take its place, until an item without covers is selected or the list changes.
+const gridMissing = new Set();
+const GRID_ORDER = { 1: [0], 2: [0, 1, 1, 0], 3: [0, 1, 2, 0], 4: [0, 1, 2, 3] };
+let gridKey = "";
+let gridContainer = "";
+function showGrid(covers) {
+  const key = covers.length ? JSON.stringify(covers) : "";
+  if (key === gridKey) return;
+  gridKey = key;
+  if (!key) {
+    $("menu").classList.remove("with-grid");
+    return;
+  }
+  const order = GRID_ORDER[Math.min(4, covers.length)];
+  const cells = order.map((n) => {
+    const cell = document.createElement("div");
+    const img = Object.assign(document.createElement("img"), { alt: "" });
+    img.addEventListener("error", () => {
+      gridMissing.add(covers[n]);
+      if (gridKey === key && state) renderAll();
+    });
+    img.src = covers[n];
+    cell.append(img);
+    return cell;
+  });
+  const ready = Promise.allSettled(cells.map((cell) => cell.firstChild.decode()));
+  Promise.race([ready, new Promise((done) => setTimeout(done, ART_WAIT_MS))]).then(() => {
+    if (gridKey !== key) return; // moved on meanwhile
+    const grid = $("menu-art-grid");
+    grid.classList.toggle("single", order.length === 1);
+    grid.replaceChildren(...cells);
+    $("menu").classList.add("with-grid");
+    showArt("menu", "menu-art-img", ""); // not left to reappear later
+  });
+}
+
 function roomLabel() {
   const room = state.room;
   if (!room || !state.multi_room) return "";
@@ -541,10 +580,15 @@ function renderMenu() {
   if (!menu) return;
   const byIndex = new Map(menu.items.map((item) => [item.index, item]));
   const selected = byIndex.get(menu.cursor);
-  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url);
+  const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url || item.covers?.length);
   const menuEl = $("menu");
   menuEl.classList.toggle("without-art", !withArt);
-  showArt("menu", "menu-art-img", withArt ? artOrEmpty(selected?.art_url) : "");
+  const offered = (withArt && !selected?.art_url && selected?.covers) || [];
+  if (!offered.length || gridContainer !== menu.container_id) gridMissing.clear();
+  gridContainer = menu.container_id;
+  const covers = offered.filter((url) => !gridMissing.has(url));
+  showGrid(covers);
+  if (!covers.length) showArt("menu", "menu-art-img", withArt ? artOrEmpty(selected?.art_url) : "");
 
   const height = setBand("menu", size.h);
   const column = menuEl.querySelector(".column");

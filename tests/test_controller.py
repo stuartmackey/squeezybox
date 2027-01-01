@@ -703,3 +703,18 @@ async def test_a_list_that_cannot_be_read_leaves_the_last_one(controller, backen
     result = await controller.dispatch("into")
     assert not result["ok"]
     assert controller.navigator.current.container_id == "albums"
+
+
+async def test_an_artists_all_list_shows_its_albums_covers(controller, backend, monkeypatch):
+    from squeezybox.sonos import mock_data
+
+    albums = [{**a, "artist": "Miles Davis"} for a in mock_data.ALBUMS[:3]]
+    monkeypatch.setattr(mock_data, "ALBUMS", albums)
+    await controller.navigator.go_to(["menu:library", "artists", "artist:miles-davis"])
+    controller.view = "menu"
+    everything = controller.snapshot()["menu"]["items"][0]
+    assert everything["title"] == "All" and not everything["art_url"]
+    assert len(everything["covers"]) == 3
+    assert all(url.startswith("/art/") for url in everything["covers"])
+    controller.snapshot()  # building one must not change the item for the next
+    assert controller.navigator.current.items[0].covers[0]["album"] == albums[0]["title"]

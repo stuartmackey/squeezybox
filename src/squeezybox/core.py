@@ -1200,6 +1200,9 @@ class Controller:
                     entry.get("subtitle", "") if album else "",
                     entry["title"] if album else "",
                 )
+                entry["covers"] = [
+                    display_art(c["art_url"], c["artist"], c["album"]) for c in entry["covers"]
+                ]
         return {
             "type": "state",
             "view": self.view,

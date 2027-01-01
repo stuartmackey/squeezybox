@@ -161,9 +161,22 @@ body {
     radial-gradient(circle at 50% 50%, transparent 0 calc(var(--u) * 20), var(--track) calc(var(--u) * 20.3) calc(var(--u) * 20.8), transparent calc(var(--u) * 21));
 }
 
-.no-art-image .art img { display: none; }
+.no-art-image .art > img { display: none; }
 .no-art-image .art-none { display: block; }
 .without-art .art { display: none; }
+
+/* Albums' covers, for an artist or their "All" list. */
+.art-grid {
+  display: none;
+  position: absolute;
+  inset: 0;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: calc(var(--u) * 1);
+}
+.art-grid.single { grid-template: 1fr / 1fr; }
+.art-grid > div { position: relative; overflow: hidden; background: var(--track); }
+.with-grid .art > img, .with-grid .art-none { display: none; }
+.with-grid .art-grid { display: grid; }
 
 .column {
   flex: 1;

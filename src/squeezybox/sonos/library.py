@@ -119,6 +119,7 @@ class Dates(Protocol):
 # known, then by name, with each album's tracks in disc and track order.
 LIST_LIMIT = 2000
 UNDATED = 9999
+COVERS = 4  # albums shown as the artwork of an artist, or of their "All" list
 
 
 def is_all_tracks(object_id: str) -> bool:
@@ -171,14 +172,70 @@ def all_tracks(ml: MusicLibrary, object_id: str, dates: Dates | None = None) -> 
     return sorted(browse_all(ml, object_id), key=order)
 
 
+def _by_date(albums: list[DidlObject], artist: str, dates: Dates | None) -> list[DidlObject]:
+    def order(album: DidlObject) -> tuple[int, str]:
+        year = dates.year(artist, album.title) if dates else None
+        return (year or UNDATED, album.title.casefold())
+
+    return sorted(albums, key=order)
+
+
 def artist_albums(ml: MusicLibrary, object_id: str, dates: Dates) -> list[DidlObject]:
     """Blocking: an artist's "All" entry, then their albums oldest first."""
     artist = artist_name(object_id)
     children = browse_all(ml, object_id)
-    albums = [c for c in children if _kind(c) == "album"]
+    albums = _by_date([c for c in children if _kind(c) == "album"], artist, dates)
     others = [c for c in children if _kind(c) != "album"]
-    albums.sort(key=lambda a: (dates.year(artist, a.title) or UNDATED, a.title.casefold()))
+    if len(albums) == 1 and others:
+        others = [o for o in others if not _same_tracks(ml, o, albums[0])]
     return others + albums
+
+
+def _track_count(ml: MusicLibrary, obj: DidlObject) -> int:
+    page = ml.browse(SimpleNamespace(item_id=obj.item_id), start=0, max_items=1)
+    return getattr(page, "total_matches", -1)
+
+
+def _same_tracks(ml: MusicLibrary, everything: DidlObject, album: DidlObject) -> bool:
+    """Whether an artist's "All" list only repeats their one album, so can be left out.
+    It can hold more: songs with no album."""
+    return is_all_tracks(everything.item_id) and (
+        0 < _track_count(ml, everything) == _track_count(ml, album)
+    )
+
+
+def _covers(ml: MusicLibrary, albums: list[DidlObject]) -> list[dict[str, str]]:
+    return [
+        {"art_url": art, "artist": getattr(a, "creator", "") or "", "album": a.title}
+        for a in albums
+        if (art := _art(ml, a))
+    ][:COVERS]
+
+
+def _artist_item(ml: MusicLibrary, obj: DidlObject, albums: list[DidlObject]) -> LibraryItem:
+    """An entry in an artist's list; "All" has the covers of the first few albums."""
+    item = to_item(ml, obj)
+    if is_all_tracks(obj.item_id) and not item.art_url:
+        item.covers = _covers(ml, albums)
+    return item
+
+
+def _add_artist_covers(ml: MusicLibrary, items: list[LibraryItem], dates: Dates | None) -> None:
+    """Blocking: give the artists in a list their albums' covers, as Sonos has no artwork
+    for artists. One read of the album list serves them all."""
+    artists = [i for i in items if i.kind == "artist" and not i.art_url]
+    if not artists:
+        return
+    try:
+        albums = browse_all(ml, ROOT_IDS["albums"])
+    except Exception as exc:  # the list is still useful without pictures
+        log.info("Could not read the albums for the artists' covers: %s", exc)
+        return
+    by_artist: dict[str, list[DidlObject]] = {}
+    for album in albums:
+        by_artist.setdefault(getattr(album, "creator", "") or "", []).append(album)
+    for item in artists:
+        item.covers = _covers(ml, _by_date(by_artist.get(item.title, []), item.title, dates))
 
 
 def browse(
@@ -195,9 +252,10 @@ def browse(
 
     object_id = ROOT_IDS.get(container_id, container_id)
     if dates and is_artist(object_id):
-        albums = artist_albums(ml, object_id, dates)
-        items = [to_item(ml, obj) for obj in albums[start : start + count]]
-        return Page(items, len(albums), start)
+        entries = artist_albums(ml, object_id, dates)
+        albums = [e for e in entries if _kind(e) == "album"]
+        items = [_artist_item(ml, obj, albums) for obj in entries[start : start + count]]
+        return Page(items, len(entries), start)
     if is_all_tracks(object_id):
         tracks = all_tracks(ml, object_id, dates)
         result = tracks[start : start + count]
@@ -218,6 +276,7 @@ def browse(
             else item
             for n, item in enumerate(items)
         ]
+    _add_artist_covers(ml, items, dates)
     total = getattr(result, "total_matches", len(items))
     return Page(items, total, start)
 

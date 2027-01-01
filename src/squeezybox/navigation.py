@@ -184,6 +184,7 @@ def _display_item(item: LibraryItem) -> dict[str, Any]:
         "subtitle": item.subtitle,
         "kind": item.kind,
         "art_url": item.art_url,
+        "covers": item.covers,
         "browsable": item.browsable,
         "playable": item.playable,
     }

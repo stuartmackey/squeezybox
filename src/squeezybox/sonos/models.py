@@ -92,6 +92,9 @@ class LibraryItem:
     browsable: bool = False
     playable: bool = False
     ref: dict[str, Any] = field(default_factory=dict)
+    # Albums whose covers stand for an item with no artwork of its own (an artist,
+    # or their "All" list), as {"art_url", "artist", "album"}. The display makes a grid of them.
+    covers: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
