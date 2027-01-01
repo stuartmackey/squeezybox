@@ -43,6 +43,23 @@ def test_failed_action_returns_422(client):
     assert response.status_code == 422
 
 
+def test_input_from_another_device(client):
+    response = client.post("/api/input", json={"action": "display_mode", "args": {}})
+    assert response.status_code == 202
+    assert client.get("/api/state").json()["look"]["typeface"] == "dots"
+    key = {"key": "SLIM_UP", "code": "ir:0x7689e01f", "mapped": "up"}
+    assert client.post("/api/input", json=key).status_code == 202
+    seen = client.app.state.controller.keys_seen[0]
+    assert (seen["key"], seen["action"]) == ("SLIM_UP", "up")
+
+
+def test_bad_input_from_another_device_is_refused(client):
+    for body in ({"action": "explode"}, {"action": ["up"]}, {"action": "up", "args": [1]}, {}):
+        assert client.post("/api/input", json=body).status_code == 422
+    evil = {"Origin": "http://evil.example"}
+    assert client.post("/api/input", json={"action": "up"}, headers=evil).status_code == 403
+
+
 def test_cross_origin_post_refused(client):
     response = client.post(
         "/api/action", json={"action": "play_pause"}, headers={"Origin": "http://evil.example"}

@@ -34,11 +34,20 @@
 | `sonos/controller.py` | SoCo backend: playback, transport, group volume, queueing. |
 | `sonos/discovery.py` | Read-only discovery and topology. |
 | `sonos/library.py` | Library index, favourites and queue browsing. |
-| `inputs/` | Actions, keyboard map, press/hold/double-press logic, hardware stubs. |
+| `inputs/` | Actions, keyboard map, press/hold/double-press logic, hardware inputs. |
+| `inputs/remote.py` | `squeezybox-inputs`: reads those inputs for a server on another device. |
 | `api/` | FastAPI routes, WebSocket, origin checks, artwork proxy. |
 | `static/` | Display and development pages, dot-matrix renderer, bundled font. |
 
 ## Decisions
+
+**Display and server on separate devices.** The display is a web page and `/api/input`
+takes button presses, so both can be on another device. `squeezybox-inputs` runs there,
+with the same input classes as the server and only the standard library. Holds are timed on
+that device. `/api/input` answers before the action is carried out, so a late answer means a
+network fault, not a busy speaker. A press not sent within a second is discarded and nothing
+is sent twice, so music never starts long after a button was pressed. Like the rest of the
+server it has no password: anyone on the network can use it when `lan` is on.
 
 **Polling now, events later.** SoCo's asyncio event support needs `aiohttp`, which is not
 installed with SoCo, and event callbacks are blocked by the development machine's

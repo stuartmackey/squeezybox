@@ -50,6 +50,10 @@ with an ultra-wide display, an infrared remote and one volume knob. Full brief:
   `static/js/simulate.js`. Off by default; Shift + 1 (on) and Shift + 4 (off) or the
   `/dev` Display panel ("Television shows"). See
   `docs/display-simulation.md`. The Pi's `config.toml` has `[server] lan = true` for it.
+* Splitting the display from the server (`docs/desktop-free.md`): `squeezybox-inputs`
+  (`inputs/remote.py`, standard library only) sends a remote device's buttons to
+  `/api/input`. Presses that cannot be sent within a second are discarded, never queued or
+  retried; keep it that way. Not yet run on hardware; no install role yet.
 * Display redesign planned: see `docs/follow-ups.md`.
 
 ## Commands

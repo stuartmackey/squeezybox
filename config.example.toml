@@ -76,6 +76,11 @@ maximum = 60
 preset_hold_seconds = 2.0
 double_press_seconds = 0.3
 long_press_seconds = 1.0
+# With the remote's receiver on another device, run squeezybox-inputs there, with these in
+# that device's own config.toml (and lan = true under [server] on the server):
+# server = "http://192.168.1.10:8080"
+# ir_devices = ["/dev/lirc0"]
+# devices = ["vc4-hdmi-0"]
 
 # Key bindings, merged over the defaults. Number keys are reserved for presets.
 # Actions: play_pause play add into back up down volume_up volume_down mute next

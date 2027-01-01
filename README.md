@@ -78,6 +78,20 @@ It needs the SSH key `~/.ssh/squeezybox_pi`; set `SQUEEZYBOX_PI` (`user@address`
 `SQUEEZYBOX_KEY` to use another Pi or key. On a new Pi, run `deployment/tv-test.sh deploy`
 and then `mise run pi:install` once.
 
+### Remote control on a different device
+
+If the display and the remote's receiver are on another device, run the input program there
+and the server stays where it is. It needs Python 3.13 and the `src` folder, but no packages:
+
+```sh
+PYTHONPATH=src python3 -m squeezybox.inputs --config config.toml
+```
+
+That device's `config.toml` names the server and the receivers (see `[input]` in
+`config.example.toml`), and the server needs `lan = true`. Do not name the same receiver in
+the server's own configuration. There is no installer for this yet: see
+`docs/desktop-free.md`.
+
 ## mise tasks
 
 Run `mise trust` once in this folder, then `mise tasks` lists them all:

@@ -25,7 +25,7 @@ from .actions import REPEATABLE, Action
 
 log = logging.getLogger(__name__)
 
-EVENT = struct.Struct("llHHi")  # struct input_event on 64-bit Linux
+EVENT = struct.Struct("llHHi")  # struct input_event, in this machine's own sizes
 EV_KEY = 1
 EVIOCGRAB = 0x40044590
 RETRY_SECONDS = 5.0

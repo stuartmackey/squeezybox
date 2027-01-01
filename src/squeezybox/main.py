@@ -11,6 +11,7 @@ import uvicorn
 from .api.app import create_app
 from .config import Config, load_config
 from .core import Controller
+from .inputs.devices import build_inputs
 from .sonos.backend import SonosBackend
 from .store import Store
 
@@ -68,30 +69,7 @@ def main(argv: list[str] | None = None) -> None:
 
     store = Store(config.state_path)
     controller = Controller(config, make_backend(config, store), store)
-    for device in config.input.devices:
-        from .inputs.evdev import EvdevInput
-
-        controller.inputs.append(
-            EvdevInput(
-                device,
-                controller.dispatch,
-                controller.record_key,
-                keymap=config.input.device_keys,
-                hold_seconds=config.input.preset_hold_seconds,
-            )
-        )
-    for device in config.input.ir_devices:
-        from .inputs.lirc import LircInput
-
-        controller.inputs.append(
-            LircInput(
-                device,
-                controller.dispatch,
-                controller.record_key,
-                keymap=config.input.device_keys,
-                hold_seconds=config.input.preset_hold_seconds,
-            )
-        )
+    controller.inputs += build_inputs(config.input, controller.dispatch, controller.record_key)
     app = create_app(config, controller)
 
     host = config.server.bind_host

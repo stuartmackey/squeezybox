@@ -25,7 +25,7 @@ from fastapi.staticfiles import StaticFiles
 from ..albumdates import AlbumDates, TagIndex
 from ..config import Config
 from ..core import Controller
-from ..inputs.actions import REPEATABLE
+from ..inputs.actions import REPEATABLE, Action
 from ..inputs.keyboard import build_keymap
 from ..musicfiles import MusicFiles
 from ..sonos.mock import REALISTIC_TRANSITION, MockBackend
@@ -193,6 +193,30 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
             raise HTTPException(400, "Expected {action: string, args: object}")
         result = await controller.dispatch(name, args)
         return JSONResponse(result, status_code=200 if result["ok"] else 422)
+
+    pressed: set[asyncio.Task[Any]] = set()
+
+    @app.post("/api/input", status_code=202)
+    async def remote_input(request: Request) -> dict[str, Any]:
+        """A button from squeezybox-inputs on another device: an action, or a key to list
+        on /dev. Answers at once, without waiting for the speaker, so that a slow answer
+        there means a network fault."""
+        body = await json_body(request)
+        if "key" in body:
+            mapped = body.get("mapped")
+            controller.record_key(
+                str(body["key"]),
+                str(body.get("code", "")),
+                mapped if isinstance(mapped, str) else None,
+            )
+            return {"ok": True}
+        name, args = body.get("action"), body.get("args") or {}
+        if not isinstance(name, str) or name not in set(Action) or not isinstance(args, dict):
+            raise HTTPException(422, "Expected {action: string, args: object}")
+        task = asyncio.create_task(controller.dispatch(name, args))
+        pressed.add(task)
+        task.add_done_callback(pressed.discard)
+        return {"ok": True}
 
     @app.post("/api/rediscover")
     async def rediscover(request: Request) -> dict[str, Any]:

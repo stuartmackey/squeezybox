@@ -206,6 +206,9 @@ class InputConfig:
     # for example "/dev/lirc0". Unknown buttons appear on /dev as IR_0x...; map them in
     # device_keys.
     ir_devices: list[str] = field(default_factory=list)
+    # Only for squeezybox-inputs, which reads those devices for a server on another
+    # machine: that server's address, such as "http://192.168.1.10:8080".
+    server: str = ""
 
 
 @dataclass
