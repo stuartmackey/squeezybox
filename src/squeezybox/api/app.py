@@ -253,7 +253,8 @@ def create_app(config: Config, controller: Controller) -> FastAPI:
                 failure = exc
                 if exc.status == 403:
                     raise HTTPException(403, str(exc)) from None
-                speaker_misses[url] = time.monotonic()
+                if exc.status != 504:  # not reachable just now: ask again next time
+                    speaker_misses[url] = time.monotonic()
                 if len(speaker_misses) > 500:
                     speaker_misses.pop(next(iter(speaker_misses)))
         if lookup and artist and album:

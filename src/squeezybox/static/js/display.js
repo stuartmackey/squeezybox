@@ -56,8 +56,8 @@ let lastMenuKey = "";
 let lastClock = "";
 let lastClockPitch = 0;
 
-watchArt("np-art-img", () => $("np").classList.add("no-art-image"));
-watchArt("menu-art-img", () => $("menu").classList.add("no-art-image"));
+watchArt("np", "np-art-img");
+watchArt("menu", "menu-art-img");
 
 const showOnline = (online) => $("offline").classList.toggle("active", !online);
 const conn = params.has("demo")
@@ -317,7 +317,9 @@ function artworkPhase() {
     clearTimeout(artworkTimer.timer);
     artworkTimer.timer = setTimeout(() => {
       if (look.artwork !== "start") return;
-      fadeThrough(() => (artworkTimer.phase = "hidden"));
+      fadeThrough(() => {
+        if (artworkTimer.key === key) artworkTimer.phase = "hidden"; // not a newer track's
+      });
     }, (state.look?.artwork_seconds ?? 10) * 1000);
   }
   return artworkTimer.phase;
@@ -342,7 +344,7 @@ function renderAll() {
   $("dimmer").style.opacity = String(1 - (state.brightness ?? 1));
   if (screen === "np") renderNowPlaying();
   if (screen === "menu") renderMenu();
-  if (screen === "clock") renderClock(true);
+  if (screen === "clock") renderClock();
   renderOverlay();
   tick();
   sim.render({ stage, screen, ...capHeight(screen) });
@@ -378,19 +380,52 @@ function trackText() {
   return { title: t.title || "Unknown track", artist: t.artist, album: t.album };
 }
 
-// Artwork that failed to load is remembered, so later renders show the placeholder
-// instead of re-showing a broken image.
-const failedArt = new Set();
+// Artwork that failed to load is remembered for a while, so later renders show the
+// placeholder instead of a broken image; it is tried again in case the fault was passing.
+const ART_RETRY_MS = 60_000;
+const ART_WAIT_MS = 400; // how long the previous picture stays while the next one loads
+const failedArt = new Map();
 function artOrEmpty(url) {
-  return url && !failedArt.has(url) ? url : "";
+  if (!url) return "";
+  const failed = failedArt.get(url);
+  return failed && Date.now() - failed < ART_RETRY_MS ? "" : url;
 }
-function watchArt(id, onFail) {
+
+function watchArt(screen, id) {
   const img = $(id);
+  const settle = (ok) => {
+    clearTimeout(img.waiting);
+    delete img.dataset.slow;
+    $(screen).classList.toggle("no-art-image", !ok);
+  };
+  img.addEventListener("load", () => {
+    failedArt.delete(img.getAttribute("src"));
+    settle(true);
+  });
   img.addEventListener("error", () => {
     const src = img.getAttribute("src");
-    if (src) failedArt.add(src);
-    onFail(img);
+    if (src) failedArt.set(src, Date.now());
+    settle(false);
   });
+}
+
+// Shows a picture, or the placeholder. The browser keeps the old picture up until a new
+// one arrives, so one that is slow (looked up online) gives way to the placeholder.
+function showArt(screen, id, url) {
+  const img = $(id);
+  if (!url) {
+    clearTimeout(img.waiting);
+    delete img.dataset.slow;
+    img.removeAttribute("src");
+  } else if (img.getAttribute("src") !== url) {
+    img.src = url;
+    clearTimeout(img.waiting);
+    img.waiting = setTimeout(() => {
+      img.dataset.slow = "1";
+      $(screen).classList.add("no-art-image");
+    }, ART_WAIT_MS);
+  }
+  $(screen).classList.toggle("no-art-image", !url || Boolean(img.dataset.slow));
 }
 
 function roomLabel() {
@@ -424,14 +459,7 @@ function renderNowPlaying() {
   const text = trackText();
   const art = look.art ? artOrEmpty(pb?.online ? pb.track.art_url : "") : "";
   np.classList.toggle("without-art", !look.art);
-  const img = $("np-art-img");
-  if (art) {
-    if (img.getAttribute("src") !== art) img.src = art;
-    np.classList.remove("no-art-image");
-  } else {
-    img.removeAttribute("src");
-    np.classList.add("no-art-image");
-  }
+  showArt("np", "np-art-img", art);
   const paused = Boolean(pb?.online) && pb.state !== "playing";
   np.classList.toggle("paused", paused);
 
@@ -508,15 +536,7 @@ function renderMenu() {
   const withArt = look.artwork !== "off" && menu.items.some((item) => item.art_url);
   const menuEl = $("menu");
   menuEl.classList.toggle("without-art", !withArt);
-  const img = $("menu-art-img");
-  const selectedArt = withArt ? artOrEmpty(selected?.art_url) : "";
-  if (selectedArt) {
-    if (img.getAttribute("src") !== selectedArt) img.src = selectedArt;
-    menuEl.classList.remove("no-art-image");
-  } else {
-    img.removeAttribute("src");
-    menuEl.classList.add("no-art-image");
-  }
+  showArt("menu", "menu-art-img", withArt ? artOrEmpty(selected?.art_url) : "");
 
   const height = setBand("menu", size.h);
   const column = menuEl.querySelector(".column");
@@ -596,11 +616,10 @@ function ordinal(day) {
   return { 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th";
 }
 
-function renderClock(force = false) {
+function renderClock() {
   const { time, date } = clockStrings();
   const showDate = state.clock.show_date;
   const key = `${time}|${showDate ? date : ""}|${size.w}|${size.h}`;
-  if (!force && key === lastClock) return;
   if (key === lastClock) return;
   lastClock = key;
   const ps = pixelScale();
@@ -735,8 +754,13 @@ function drawDotBar(canvas, fraction, fontPx, { limit = 1, color = "primary" } =
 }
 
 setInterval(tick, 250);
-document.fonts.ready.then(() => {
+// Text measured before its font arrived is the wrong width: measure it all again. Faces
+// load when first chosen, so this can happen long after the page has started.
+function remeasure() {
   resetScrollers();
   lastMenuKey = "";
+  $("np-next-rows").dataset.key = "";
   if (state) renderAll();
-});
+}
+document.fonts.ready.then(remeasure);
+document.fonts.addEventListener("loadingdone", remeasure);

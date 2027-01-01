@@ -132,6 +132,11 @@ class LircInput(EvdevInput):
         self._held_since = 0.0
         self._last_frame = 0.0
 
+    def _forget_held(self) -> None:
+        super()._forget_held()
+        self._held_code = None
+        self._buffer.clear()
+
     async def _run(self) -> None:
         while True:
             if self._fd is None:

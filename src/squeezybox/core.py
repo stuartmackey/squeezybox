@@ -145,6 +145,9 @@ class Controller:
         self._last_brightness = self.brightness()
 
         self._lock = asyncio.Lock()
+        # One playback read at a time, so an older one can never overwrite a newer one.
+        self._read_lock = asyncio.Lock()
+        self._queue_shown: tuple[Any, ...] | None = None  # what the Queue menu was read for
         self._refresh_needed = asyncio.Event()
         self._changed = asyncio.Event()
         self._subscribers: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -250,7 +253,10 @@ class Controller:
             await self._changed.wait()
             await asyncio.sleep(0.03)  # coalesce bursts of changes
             self._changed.clear()
-            self._publish()
+            try:
+                self._publish()
+            except Exception:
+                log.exception("Could not send the state to the displays")
 
     # Synchronisation -------------------------------------------------------------------
 
@@ -268,9 +274,45 @@ class Controller:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._refresh_needed.wait(), timeout=interval)
             self._refresh_needed.clear()
-            if self.clock() - self._last_room_refresh >= ROOM_REFRESH_SECONDS:
-                await self.refresh_rooms(rediscover=not self.rooms)
-            await self.refresh_playback()
+            try:
+                await self._sync_once()
+            except Exception:  # the loop must survive, or the display freezes
+                log.exception("Could not synchronise with the speakers")
+
+    async def _sync_once(self) -> None:
+        if self.clock() - self._last_room_refresh >= ROOM_REFRESH_SECONDS:
+            # Search again when nothing answers: a speaker may have a new address.
+            await self.refresh_rooms(rediscover=not any(r.online for r in self.rooms))
+        await self.refresh_playback()
+        async with self._lock:
+            await self._refresh_live_menu()
+
+    async def _refresh_live_menu(self) -> None:
+        """Read the open menu again if what it lists can change underneath it: settings,
+        rooms and presets always (they are held here), the queue when it has changed."""
+        screen = self.navigator.current
+        if self.view != "menu" or not screen.loaded:
+            return
+        local = ("menu:settings", "menu:rooms", "menu:presets")
+        stale_queue = (
+            screen.container_id == "menu:queue" and self._queue_shown != self._queue_state()
+        )
+        if screen.container_id not in local and not stale_queue:
+            return
+        before = self.navigator.view()
+        try:
+            await self.navigator.reload()
+        except Exception as exc:  # the list already shown is better than a failure
+            log.info("Could not refresh the menu: %s", exc)
+            return
+        if self.navigator.view() != before:
+            self.changed()
+
+    def _queue_state(self) -> tuple[Any, ...]:
+        pb = self.playback
+        if pb is None:
+            return (self.room_id,)
+        return (self.room_id, pb.source, pb.queue_length, pb.queue_position, pb.track.title)
 
     async def refresh_rooms(self, rediscover: bool = False) -> None:
         self._last_room_refresh = self.clock()
@@ -322,7 +364,12 @@ class Controller:
         return next((r for r in self.rooms if r.id == self.room_id), None)
 
     async def refresh_playback(self) -> None:
-        if not self.room_id:
+        async with self._read_lock:
+            await self._read_playback()
+
+    async def _read_playback(self) -> None:
+        room_id, backend = self.room_id, self.backend
+        if not room_id:
             if self.playback is not None:
                 self.playback = None
                 self.up_next, self._up_next_key = [], None
@@ -330,12 +377,16 @@ class Controller:
             self.connection = {"ok": False, "message": "No Sonos speakers found"}
             return
         previous = self.playback
+        failure: Exception | None = None
         try:
-            playback = await self.backend.playback(self.room_id)
+            playback = await backend.playback(room_id)
         except Exception as exc:
-            log.warning("Could not read playback for %s: %s", self.room_id, exc)
-            playback = Playback(room_id=self.room_id, online=False)
-            self.connection = {"ok": False, "message": str(exc) or type(exc).__name__}
+            log.warning("Could not read playback for %s: %s", room_id, exc)
+            playback, failure = Playback(room_id=room_id, online=False), exc
+        if room_id != self.room_id or backend is not self.backend:
+            return  # another room was chosen while this one was being read
+        if failure:
+            self.connection = {"ok": False, "message": str(failure) or type(failure).__name__}
         else:
             room = self.current_room()
             self.connection = (
@@ -350,10 +401,31 @@ class Controller:
                 self.standby = False
                 self.view = "now_playing"
         playback = self._radio_song_shown(playback)
-        self.playback = playback
+        differs = self._playback_differs(previous, playback)
+        if differs:
+            # Otherwise keep the sample already sent, so that small differences in the
+            # position add up and are sent once they matter.
+            self._note_lost_details(previous, playback)
+            self.playback = playback
         up_next_changed = await self._refresh_up_next(playback)
-        if up_next_changed or self._playback_differs(previous, playback):
+        if up_next_changed or differs:
             self.changed()
+
+    @staticmethod
+    def _note_lost_details(old: Playback | None, new: Playback) -> None:
+        """Record why Now Playing's artist and album line has gone, to trace faults."""
+        if old is None or not new.online or new.state != "playing":
+            return
+        had = old.track.artist or old.track.album
+        if had and not (new.track.artist or new.track.album):
+            log.info(
+                "No artist or album from the speaker: source %s, title %r, station %r, "
+                "queue position %d",
+                new.source,
+                new.track.title,
+                new.track.station,
+                new.queue_position,
+            )
 
     def _radio_song_shown(self, playback: Playback) -> Playback:
         """Radio song details worth showing.
@@ -443,7 +515,10 @@ class Controller:
     async def _timer_loop(self) -> None:
         while True:
             await asyncio.sleep(1.0)
-            self.tick()
+            try:
+                self.tick()
+            except Exception:
+                log.exception("Timer failed")
 
     def tick(self) -> None:
         now = self.clock()
@@ -495,6 +570,7 @@ class Controller:
             if self.playback and not self.playback.capabilities.queue:
                 note = LibraryItem("queue:none", "No queue for this source", "note")
                 return Page([note], 1)
+            self._queue_shown = self._queue_state()
             page = await self.backend.queue(self.room_id, start, count)
             if not page.total:
                 return Page([LibraryItem("queue:empty", "The queue is empty", "note")], 1)
@@ -653,6 +729,7 @@ class Controller:
                 log.exception("Unexpected error handling %s", act)
                 self.message("Something went wrong")
                 result = {"ok": False, "message": "Something went wrong"}
+            await self._refresh_live_menu()
             self.changed()
             return result
 
