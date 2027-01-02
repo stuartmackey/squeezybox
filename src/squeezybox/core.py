@@ -47,6 +47,9 @@ SCREEN_OFF = {
 }
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
+# How long the display page must have been open before the video output may go off.
+# Chromium opened while the output is off comes up as a window, not full screen.
+DISPLAY_SETTLE_SECONDS = 10.0
 # What radio stations send as the song round adverts: "AD 6", "Ad1", "Advert", "Ad break",
 # "STOP ADBREAK 1".
 ADVERT = re.compile(
@@ -168,6 +171,7 @@ class Controller:
         self.keys_seen: deque[dict[str, Any]] = deque(maxlen=12)
         # What each open display page reports about its screen, for diagnostics.
         self.displays: dict[str, dict[str, Any]] = {}
+        self._opened: dict[str, float] = {}  # display pages on this machine, and since when
         self.inputs: list[Any] = []  # hardware inputs such as EvdevInput
         # Bauer radio song lookup (sonos/nowplaying.py), set for real speakers.
         self.radio_lookup: Any = None
@@ -567,6 +571,14 @@ class Controller:
     @property
     def screen_on(self) -> bool:
         return not (self.screen_off or self.tv_off)
+
+    @property
+    def output_on(self) -> bool:
+        """Whether the video output should be on: also while the display page is closed or
+        has only just opened, so that it can fill the screen."""
+        now = self.clock()
+        settled = any(now - at >= DISPLAY_SETTLE_SECONDS for at in self._opened.values())
+        return self.screen_on or not settled
 
     def _wake(self) -> None:
         self.standby = self.screen_off = False
@@ -1247,9 +1259,12 @@ class Controller:
         if len(repr(entry)) > 2000:
             return
         self.displays[client] = {**entry, "at": time.time()}
+        if entry.get("page") == "display" and client.startswith("127.0.0.1:"):
+            self._opened.setdefault(client, self.clock())
 
     def forget_display(self, client: str) -> None:
         self.displays.pop(client, None)
+        self._opened.pop(client, None)
 
     # Remote learning -------------------------------------------------------------------
 

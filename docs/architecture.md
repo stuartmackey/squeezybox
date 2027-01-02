@@ -165,6 +165,9 @@ While off, the page is black and draws nothing. `screen.py` adds two optional pa
 the television over HDMI-CEC whether it is on. It asks every 15 seconds while on, every 3 in
 standby. Standby needs two answers; with no answer nothing changes, and a button press then
 brings the picture back. Stopping the server switches the output on again.
+The output also stays on until the display page on the same machine has been open for 10
+seconds (`Controller.output_on`): Chromium opened with the output off comes up as a window
+in part of the screen, as happened when the Pi started with the television in standby.
 
 Measured on the Pi 4 (January 2027), 4K television in standby:
 

@@ -118,6 +118,22 @@ async def test_settings_step_through_times(controller, config):
     assert Store(config.state_path).state.screen_off_playing == 0
 
 
+async def test_output_stays_on_until_the_page_has_settled(controller, clock):
+    page = {"page": "display", "viewport": [3840, 2160]}
+    controller.set_tv_off(True)
+    clock.advance(60)
+    assert controller.output_on and not controller.screen_on  # Chromium not open yet
+    controller.record_display("192.168.1.9:1", page)  # a page on another machine
+    controller.record_display("127.0.0.1:2", page)
+    clock.advance(9)
+    controller.record_display("127.0.0.1:2", page)  # later reports do not start it again
+    assert controller.output_on
+    clock.advance(1)
+    assert not controller.output_on
+    controller.forget_display("127.0.0.1:2")  # closed: on again, to reopen full screen
+    assert controller.output_on
+
+
 # The television -------------------------------------------------------------------------
 
 
