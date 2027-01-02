@@ -98,10 +98,8 @@ size, the text size. The look (typeface, artwork, text size) only changes how li
 drawn and which fit: a line is the same height in either typeface, and lines that do not
 fit the height are left out, least important first. Dot-matrix text uses a bundled 5x7
 font drawn on canvas with round dots, at the same capital height as the text; it is drawn
-once per change. Long lines of either kind scroll by animating their margin
-(`scroll.js`), which repaints only the line while it moves; a transform would make the
-whole line one very wide layer, the suspected cause of lines going blank on the Pi (not
-yet confirmed; the measurements below predate this). Glow is a single small `text-shadow`
+once per change. Long lines of either kind scroll with transform and opacity animations
+(`scroll.js`), which the compositor handles cheaply. Glow is a single small `text-shadow`
 or canvas shadow, drawn statically.
 
 **TV mode.** A setting (Settings > TV mode, or `display.tv_mode`) separate from the panel
