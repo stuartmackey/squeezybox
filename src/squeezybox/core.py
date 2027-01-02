@@ -980,8 +980,11 @@ class Controller:
 
     async def _do_back(self, args: dict[str, Any]) -> str:
         if self.view == "now_playing":
+            if args.get("track"):
+                return await self._do_previous(args)
             await self._show_menu()
-        elif not self.navigator.back():
+        # A Menu button leaves the menu at once, on a remote where Left goes back a level.
+        elif args.get("menu") or not self.navigator.back():
             self.view = "now_playing"
         return ""
 
@@ -989,6 +992,8 @@ class Controller:
         return self.navigator.current.selected if self.view == "menu" else None
 
     async def _do_into(self, args: dict[str, Any]) -> str:
+        if self.view == "now_playing" and args.get("track"):
+            return await self._do_next(args)
         item = self._selected()
         if item is None:
             return ""
@@ -1003,6 +1008,8 @@ class Controller:
 
     async def _do_play(self, args: dict[str, Any]) -> str:
         if self.view == "now_playing":
+            if args.get("toggle"):  # a remote whose centre button is also Play/Pause
+                return await self._do_play_pause(args)
             return await self._do_resume(args)  # as on the original Squeezebox
         item = self._selected()
         if item is None:

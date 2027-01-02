@@ -35,7 +35,7 @@ HOME_HOLD_SECONDS = 1.0  # holding Back (Left) goes to the home menu, as on the 
 # Holding OK adds the selection to the queue, so a remote needs no Add button; a tap
 # plays it. The tap acts on release, as only then is it known not to be a hold.
 ADD_HOLD_SECONDS = 1.0
-OK_KEYS = {"KEY_OK", "KEY_SELECT", "KEY_ENTER"}
+OK_KEYS = {"KEY_OK", "KEY_SELECT", "KEY_ENTER", "APPLE_CENTRE"}
 
 # Linux key codes (input-event-codes.h) for buttons found on TV and media remotes.
 KEY_NAMES: dict[int, str] = {
@@ -217,7 +217,8 @@ class EvdevInput:
         self._pending.add(task)
         task.add_done_callback(self._pending.discard)
 
-    def _arrow_args(self, action: str) -> dict[str, Any]:
+    def _args(self, name: str, action: str) -> dict[str, Any]:
+        """What a button does differently by screen, for remotes with few buttons."""
         arrow = action in (Action.UP, Action.DOWN)
         return {"volume": True} if arrow and self.arrows_set_volume else {}
 
@@ -245,17 +246,18 @@ class EvdevInput:
                 self._ok_since, self._ok_fired = self.clock(), False
             elif value == 0 and self._ok_since is not None:
                 if not self._ok_fired:
-                    self._fire(Action.PLAY)
+                    self._fire(Action.PLAY, self._args(name, action))
                 self._ok_since = None
             return
         if value == 1:
             self.record(name, code, action)
+            args = self._args(name, action) if action else {}
             if action:
-                self._fire(action, self._arrow_args(action))
-            if action == Action.BACK:
+                self._fire(action, args)
+            if action == Action.BACK and "track" not in args:
                 self._back_since = self.clock()
         elif value == 2 and action and Action(action) in REPEATABLE:
-            self._fire(action, self._arrow_args(action))
+            self._fire(action, self._args(name, action))
         elif value == 0 and action == Action.BACK:
             self._back_since = None
 

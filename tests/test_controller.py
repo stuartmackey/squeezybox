@@ -756,3 +756,43 @@ async def test_tv_remote_arrows_respect_the_limit_and_only_wake_from_standby(con
     await controller.dispatch("down", {"volume": True})
     assert not controller.standby
     assert controller.playback.volume == controller.config.volume.maximum
+
+
+async def test_apple_remote_buttons_on_now_playing_and_in_menus(controller):
+    calls = []
+
+    def record(name):
+        async def call(room):
+            calls.append(name)
+
+        return call
+
+    for name in ("next", "previous", "play", "pause"):
+        setattr(controller.backend, name, record(name))
+    controller.view = "now_playing"
+    playing = controller.playback.state == "playing"
+    await controller.dispatch("into", {"track": True})
+    await controller.dispatch("back", {"track": True})
+    await controller.dispatch("play", {"toggle": True})
+    assert calls == ["next", "previous", "pause" if playing else "play"]
+    assert controller.view == "now_playing"
+    # In a menu, Left and Right only move about.
+    await controller.dispatch("home")
+    await controller.dispatch("down", {"volume": True})  # past Now Playing, to Music Library
+    await controller.dispatch("into", {"track": True})
+    await controller.dispatch("back", {"track": True})
+    assert controller.view == "menu" and len(calls) == 3
+    # From standby they only wake the display.
+    controller.standby = True
+    await controller.dispatch("into", {"track": True})
+    assert not controller.standby and len(calls) == 3
+
+
+async def test_apple_menu_button_switches_between_menu_and_now_playing(controller):
+    await controller.dispatch("home")
+    await controller.dispatch("down")
+    await controller.dispatch("into")  # Music Library, a level down
+    await controller.dispatch("back", {"menu": True})
+    assert controller.view == "now_playing"
+    await controller.dispatch("back", {"menu": True})
+    assert controller.view == "menu"

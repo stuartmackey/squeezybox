@@ -13,10 +13,11 @@ class Action(StrEnum):
     PLAY_PAUSE = "play_pause"
     RESUME = "resume"  # dedicated Play button: start or continue, never pause
     PAUSE = "pause"  # dedicated Pause or Stop button: never start
-    PLAY = "play"  # play the selected item (replace queue)
+    # Play the selected item (replace queue). Arg: toggle (bool): play or pause on Now Playing.
+    PLAY = "play"
     ADD = "add"  # add the selected item to the queue
-    INTO = "into"
-    BACK = "back"
+    INTO = "into"  # arg: track (bool): next or previous track on Now Playing, see core.py
+    BACK = "back"  # args: track (bool), as above; menu (bool): from a menu to Now Playing
     UP = "up"  # arg: volume (bool), from a remote without volume buttons: see core.py
     DOWN = "down"
     VOLUME_UP = "volume_up"

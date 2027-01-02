@@ -148,7 +148,12 @@ Other tasks are in `mise.toml`; the Pi ones call `deployment/tv-test.sh`.
 * Infrared: the Argon case's receiver is enabled on the Pi with
   `dtoverlay=gpio-ir,gpio_pin=23` (added by the owner; backup `config.txt.before-ir`).
   `inputs/lirc.py` reads `/dev/lirc0` raw and decodes NEC, as enabling kernel decoders
-  needs root. The owner's Squeezebox remote is old and sometimes fails to transmit.
+  needs root. It also reads the owner's aluminium Apple Remote (A1294): on Now Playing its
+  Up and Down set the volume, Left and Right change track and Centre plays or pauses
+  (arguments on the ordinary actions, `APPLE_ARGS`); Menu switches
+  between the menu and Now Playing, held for home. Its codes come
+  from published sources. The owner's Squeezebox remote is old and sometimes fails to
+  transmit.
 * SSH to the Pi uses the dedicated key `~/.ssh/squeezybox_pi`
   (`ssh -i ~/.ssh/squeezybox_pi -o IdentitiesOnly=yes stuart@192.168.5.73`).
 * The development machine runs `ufw`, which drops SSDP replies; discovery falls back to a

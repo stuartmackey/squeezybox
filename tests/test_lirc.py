@@ -133,3 +133,90 @@ async def test_arrows_never_set_the_volume(clock):
     remote.handle_named("SLIM_UP", 1, "ir:0x7689e01f")
     await settle()
     assert rec.actions == [("up", {})]
+
+
+# The aluminium Apple Remote, built from published codes (remote ID 0x2C).
+def apple_frame(command: int, remote_id: int = 0x2C) -> list[int]:
+    code = (0x77E1 << 16) | (command << 8) | remote_id
+    bits = [(code >> shift) & 1 for shift in range(31, -1, -1)]
+    frame = [9140, -4510]
+    for bit in bits:
+        frame += [633, -1666 if bit else -537]
+    return [*frame, 631, -40000]
+
+
+APPLE_REPEAT = [9137, -2220, 631, -96000]
+
+
+def test_decodes_apple_remote_and_rejects_corruption():
+    assert decode_nec(apple_frame(0x50)) == 0x77E1502C
+    assert decode_nec(apple_frame(0x40, 0xEB)) == 0x77E140EB  # a different remote's ID
+    assert decode_nec(apple_frame(0x51)) is None  # parity
+
+
+async def test_apple_buttons_carry_their_now_playing_meaning(clock):
+    rec, remote = make(clock)
+    for command in (0x50, 0x30, 0x90, 0x60, 0xC0):
+        press(remote, clock, [apple_frame(command)])
+        clock.advance(0.5)
+        remote.poll_release()
+    await settle()
+    assert rec.actions == [
+        ("up", {"volume": True}),
+        ("down", {"volume": True}),
+        ("back", {"track": True}),
+        ("into", {"track": True}),
+        ("back", {"menu": True}),
+    ]
+
+
+async def test_apple_centre_and_play_are_one_press_each(clock):
+    rec, remote = make(clock)
+    for command in (0x3A, 0xFA):
+        press(remote, clock, [apple_frame(command), apple_frame(0xA0), APPLE_REPEAT])
+        clock.advance(0.5)
+        remote.poll_release()
+    await settle()
+    assert rec.actions == [("play", {"toggle": True}), ("play_pause", {})]
+
+
+async def test_apple_shared_code_alone_never_plays_the_selection(clock):
+    rec, remote = make(clock)
+    press(remote, clock, [apple_frame(0xA0)])
+    await settle()
+    assert rec.actions == [("play_pause", {})]
+
+
+async def test_apple_holds(clock):
+    rec, remote = make(clock)
+
+    async def hold(frames):
+        for frame in [*frames, *[APPLE_REPEAT] * 11]:
+            for duration in frame:
+                remote.feed(duration)
+            clock.advance(0.108)
+            remote.poll_release()
+            remote.poll_holds()
+        clock.advance(0.5)
+        remote.poll_release()
+        await settle()
+
+    await hold([apple_frame(0x3A), apple_frame(0xA0)])
+    assert rec.actions == [("add", {})]
+    rec.actions.clear()
+    await hold([apple_frame(0xC0)])
+    assert rec.actions == [("back", {"menu": True}), ("home", {})]
+    rec.actions.clear()
+    await hold([apple_frame(0x90)])  # Left changes track, so holding it must not go home
+    assert rec.actions == [("back", {"track": True})]
+
+
+async def test_apple_quick_taps_each_count(clock):
+    rec, remote = make(clock)
+    for _ in range(3):
+        for duration in apple_frame(0x50):
+            remote.feed(duration)
+        clock.advance(0.2)
+        remote.poll_release()
+    await settle()
+    assert [a for a, _ in rec.actions] == ["up", "up", "up"]
