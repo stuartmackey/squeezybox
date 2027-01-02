@@ -120,6 +120,12 @@ Other tasks are in `mise.toml`; the Pi ones call `deployment/tv-test.sh`.
   size and Typeface (dot-matrix, Nunito or a face under trial, `config.TYPEFACES`). The
   remote's Display button switches dot-matrix and text; Size steps the text size. The
   old display mode in `state.json` is carried over once.
+* Screen off (`Controller.screen_on`, `screen.py`): Power on a remote, a long press of the
+  knob, the times in Settings (when idle; while playing, never by default), or the
+  television in standby, asked over CEC. Needs `[screen]` in `config.toml` to switch the
+  output itself. The Pi's fan was started by the television dropping HDMI in standby, not by
+  the display: see "Screen power" in `docs/architecture.md`. The boot setting that fixes it
+  is the owner's to run (`deployment/pi/setup-screen.sh`).
 * Standby clock after `standby_timeout` without playback; navigation keys only wake,
   other keys wake and act; playback starting elsewhere wakes the display.
 

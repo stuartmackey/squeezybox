@@ -65,7 +65,20 @@ inactivity_timeout = 30
 standby_timeout = 300
 # Whether entering standby also pauses Sonos playback.
 standby_pauses_playback = false
+# Minutes without playback or key presses before the screen goes off altogether, and
+# minutes without key presses before it goes off during playback. 0 means never. Any
+# button, or playback starting, brings it back. Starting values; Settings can change them.
+screen_off_idle = 30
+screen_off_playing = 0
 overlay_seconds = 2.0
+
+[screen]
+# Switch the video output itself off with the screen, so nothing is drawn (needs wlopm).
+# The output's name, such as "HDMI-A-1". Empty: the page only goes black.
+output = ""
+# On a television: the HDMI-CEC device to ask whether it is on, such as "/dev/cec0", so
+# the screen goes off with it (needs cec-ctl). Empty for a panel.
+cec_device = ""
 
 [volume]
 step = 1

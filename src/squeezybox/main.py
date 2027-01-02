@@ -12,6 +12,7 @@ from .api.app import create_app
 from .config import Config, load_config
 from .core import Controller
 from .inputs.devices import build_inputs
+from .screen import build_screen
 from .sonos.backend import SonosBackend
 from .store import Store
 
@@ -70,6 +71,9 @@ def main(argv: list[str] | None = None) -> None:
     store = Store(config.state_path)
     controller = Controller(config, make_backend(config, store), store)
     controller.inputs += build_inputs(config.input, controller.dispatch, controller.record_key)
+    helpers, tv = build_screen(config.screen, lambda: controller.screen_on, controller.set_tv_off)
+    controller.inputs += helpers
+    controller.ask_tv = tv.ask_now if tv else None
     app = create_app(config, controller)
 
     host = config.server.bind_host

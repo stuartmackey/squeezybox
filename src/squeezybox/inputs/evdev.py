@@ -89,7 +89,7 @@ DEFAULT_KEYMAP: dict[str, str] = {
     "KEY_GREEN": "browse",
     "KEY_YELLOW": "queue",
     "KEY_BLUE": "display_mode",
-    "KEY_POWER": "standby",
+    "KEY_POWER": "screen_off",
 }
 
 PRESET_KEYS: dict[str, int] = {f"KEY_{n}": (10 if n == 0 else n) for n in range(10)} | {

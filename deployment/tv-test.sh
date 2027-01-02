@@ -16,6 +16,8 @@
 #   deployment/tv-test.sh remove   stop everything and delete ~/squeezybox from the Pi
 #   deployment/tv-test.sh install  run as an appliance: a user service for the server and
 #                                  the display opened full screen when the desktop starts
+#   deployment/tv-test.sh check-screen  report the screen settings a Pi still needs (see
+#                                  deployment/pi/setup-screen.sh, run on the Pi by hand)
 #   deployment/tv-test.sh uninstall  undo "install" (the app stays in ~/squeezybox)
 #
 # Nothing here changes system services, Samba, GPIO or system configuration. Everything
@@ -51,6 +53,9 @@ mode = "real"
 [input]
 devices = ["vc4-hdmi-0"]
 ir_devices = ["/dev/lirc0"]
+[screen]
+output = "HDMI-A-1"
+cec_device = "/dev/cec0"
 EOF
     fi
     echo "Installed: $(.venv/bin/python -c "import squeezybox, sys; print(sys.version.split()[0])")"
@@ -205,6 +210,7 @@ case "${1:-}" in
     ssh -i "$KEY" -o IdentitiesOnly=yes -N -L 8090:127.0.0.1:8080 "$PI"
     ;;
   install) install_service ;;
+  check-screen) remote '~/squeezybox/bin/setup-screen.sh check' ;;
   uninstall) uninstall_service ;;
   logs-service)
     if [ "${2:-}" = "-f" ]; then
@@ -214,5 +220,5 @@ case "${1:-}" in
     fi
     ;;
   remove) uninstall_service; stop; remote 'rm -rf ~/squeezybox && echo "Removed ~/squeezybox"' ;;
-  *) sed -n '2,23p' "$0"; exit 1 ;;
+  *) sed -n '2,25p' "$0"; exit 1 ;;
 esac

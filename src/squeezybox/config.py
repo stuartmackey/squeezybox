@@ -182,7 +182,23 @@ class DisplayConfig:
     inactivity_timeout: float = 30.0
     standby_timeout: float = 300.0
     standby_pauses_playback: bool = False
+    # Minutes without playback or key presses before the screen goes off, and minutes
+    # without key presses before it goes off during playback. 0 means never. The starting
+    # values; Settings can change them.
+    screen_off_idle: int = 30
+    screen_off_playing: int = 0
     overlay_seconds: float = 2.0
+
+
+@dataclass
+class ScreenConfig:
+    """Switching the screen itself off (screen.py). Both empty: the page goes black."""
+
+    # The video output to switch off, as wlr-randr lists it, such as "HDMI-A-1".
+    output: str = ""
+    # The HDMI-CEC device a television is on, such as "/dev/cec0": the screen then goes
+    # off and on with the television. Empty for a panel.
+    cec_device: str = ""
 
 
 @dataclass
@@ -216,6 +232,7 @@ class Config:
     server: ServerConfig = field(default_factory=ServerConfig)
     sonos: SonosConfig = field(default_factory=SonosConfig)
     display: DisplayConfig = field(default_factory=DisplayConfig)
+    screen: ScreenConfig = field(default_factory=ScreenConfig)
     volume: VolumeConfig = field(default_factory=VolumeConfig)
     input: InputConfig = field(default_factory=InputConfig)
     state_path: Path = Path("state.json")
@@ -238,6 +255,9 @@ class Config:
             raise ValueError("volume.maximum must be between 0 and 100")
         if not 1 <= self.volume.step <= 20:
             raise ValueError("volume.step must be between 1 and 20")
+        for name in ("screen_off_idle", "screen_off_playing"):
+            if getattr(self.display, name) < 0:
+                raise ValueError(f"display.{name} must be 0 (never) or more minutes")
         for name in ("brightness", "night_brightness"):
             value = getattr(self.display, name)
             if not 0.05 <= value <= 1.0:
@@ -269,7 +289,7 @@ def load_config(path: Path | None) -> Config:
     if path is not None and path.exists():
         with path.open("rb") as handle:
             data = tomllib.load(handle)
-        for section_name in ("server", "sonos", "display", "volume", "input"):
+        for section_name in ("server", "sonos", "display", "screen", "volume", "input"):
             if section_name in data:
                 _apply(getattr(config, section_name), data[section_name], section_name)
         if "state_path" in data:

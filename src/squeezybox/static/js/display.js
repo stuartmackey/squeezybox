@@ -355,7 +355,16 @@ function fadeThrough(change) {
   }, 720);
 }
 
+// Off: the page is black and nothing is drawn or measured, whether or not the screen
+// itself can be switched off (screen.py). Everything is drawn again when it comes back.
+const screenOff = () => state.screen_on === false;
+
 function renderAll() {
+  document.body.classList.toggle("screen-off", screenOff());
+  if (screenOff()) {
+    for (const a of document.getAnimations()) if (!(a instanceof CSSTransition)) a.cancel();
+    return;
+  }
   applyLook(currentLook());
   const screen = activeScreen();
   for (const id of ["np", "menu", "clock"]) $(id).classList.toggle("active", id === screen);
@@ -805,7 +814,7 @@ function elapsedNow(pb) {
 }
 
 function tick() {
-  if (!state) return;
+  if (!state || screenOff()) return;
   if (sizedFor !== windowKey()) return resized(); // draws everything, including this
   const pb = state.playback;
   const screen = activeScreen();

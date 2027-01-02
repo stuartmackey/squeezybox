@@ -81,6 +81,28 @@ It needs the SSH key `~/.ssh/squeezybox_pi`; set `SQUEEZYBOX_PI` (`user@address`
 `SQUEEZYBOX_KEY` to use another Pi or key. On a new Pi, run `deployment/tv-test.sh deploy`
 and then `mise run pi:install` once.
 
+### Screen power
+
+Power on a remote switches the screen off; any button brings it back. Settings has the times
+after which it goes off by itself, when idle and during playback. To switch the video output
+off too, rather than only going black, and to follow a television, add to `config.toml` on
+the Pi (a new Pi has this already):
+
+```toml
+[screen]
+output = "HDMI-A-1"
+cec_device = "/dev/cec0"   # television only
+```
+
+On a television, also run this once on the Pi. It stops a television in standby from waking
+the desktop, and the fan, every few seconds; `undo` takes it out again:
+
+```sh
+sudo ~/squeezybox/bin/setup-screen.sh tv
+```
+
+`mise run pi:check-screen` reports anything still missing.
+
 ### Remote control on a different device
 
 If the display and the remote's receiver are on another device, run the input program there

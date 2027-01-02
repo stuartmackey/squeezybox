@@ -153,6 +153,38 @@ desktop keyring for a key at start-up; GNOME Keyring then shows an unlock dialog
 screen and Chromium waits for it indefinitely (it never loads the page, and in headless
 mode it fails silently). The kiosk launch command must include this flag.
 
+## Screen power
+
+`Controller.screen_on` is the one decision: off after Power (or a long press of the knob),
+after the times set in Settings ("Screen off when idle", 30 minutes; "Screen off while
+playing", never), or while a television is in standby. Track changes and a speaker that is
+briefly lost leave it off; playback starting wakes it, unless the television is off.
+
+While off, the page is black and draws nothing. `screen.py` adds two optional parts, set in
+`[screen]`: `ScreenOutput` switches the video output off with `wlopm`, and `TvPower` asks
+the television over HDMI-CEC whether it is on. It asks every 15 seconds while on, every 3 in
+standby. Standby needs two answers; with no answer nothing changes, and a button press then
+brings the picture back. Stopping the server switches the output on again.
+
+Measured on the Pi 4 (January 2027), 4K television in standby:
+
+| | CPU, one core |
+|---|---|
+| Nothing playing, HDMI dropping (the average of a minute) | about 28% |
+| The same, for 5 seconds after each drop | about 79% |
+| Nothing playing, connection forced on | about 8% |
+| Album playing, output on (includes a title scrolling) | about 17% |
+| Album playing, output off | about 5% |
+
+**Television standby and the fan.** The owner's television drops its HDMI connection every
+12 to 18 seconds in standby, and the desktop rebuilds its screen each time: the file manager
+alone does over half of the work. That started the fan, not the display page. The fix is
+outside the app: `video=HDMI-A-1:D` in the Pi's boot settings, added by the owner with
+`deployment/pi/setup-screen.sh tv`. CEC still works with it, and with the output off.
+
+Not yet checked: turning the television on while the output is off, starting the Pi with the
+television in standby, and whether the 8.8" panel's backlight goes off without a signal.
+
 ## Hardware assumptions (Milestone 5)
 
 * **Infrared:** a 38kHz receiver on a GPIO pin, decoded by the kernel (`gpio-ir`) and read
