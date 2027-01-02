@@ -33,7 +33,8 @@ class Action(StrEnum):
     DISPLAY_MODE = "display_mode"  # switch between dot-matrix and the text typeface
     TEXT_SIZE = "text_size"  # step through the text sizes
     BRIGHTNESS = "brightness"  # step through brightness levels
-    STANDBY = "standby"
+    STANDBY = "standby"  # the clock
+    SCREEN_OFF = "screen_off"  # Power, or a long press of the knob; any button wakes it
     NOW_PLAYING = "now_playing"
     PRESET_RECALL = "preset_recall"  # arg: slot 1-10
     PRESET_SAVE = "preset_save"  # arg: slot 1-10
@@ -53,7 +54,7 @@ class Action(StrEnum):
     SET_SIMULATION = "set_simulation"
 
 
-# Keys that only wake the display from standby, without acting.
+# Keys that only wake the display from standby or screen off, without acting.
 WAKE_ONLY = frozenset({Action.UP, Action.DOWN, Action.INTO, Action.BACK, Action.PLAY})
 
 # Actions that may repeat while a key is held.

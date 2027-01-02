@@ -132,8 +132,8 @@ knob.addEventListener("pointerdown", (e) => {
   longTimer = setTimeout(() => {
     if (drag && drag.travel < 6) {
       drag.long = true;
-      send("standby");
-      knobLog("Long press: standby");
+      send("screen_off");
+      knobLog("Long press: screen off");
     }
   }, 1000);
 });
@@ -250,7 +250,7 @@ function renderMeta() {
     rows.push(["Artwork", t.art_url || "none"]);
   }
   const look = state.look || {};
-  rows.push(["View", `${state.view}${state.standby ? ", standby" : ""}`]);
+  rows.push(["View", `${state.view}${state.standby ? ", standby" : ""}${state.screen_on ? "" : ", screen off"}`]);
   rows.push(["Look", `artwork ${look.artwork}, text ${look.text_size}, ${look.typeface}`]);
   const meta = $("meta");
   meta.replaceChildren(

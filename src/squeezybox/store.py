@@ -28,6 +28,8 @@ class RuntimeState:
     clock_show_date: bool | None = None
     theme: str = ""
     tv_mode: bool | None = None
+    screen_off_idle: int | None = None  # minutes; 0 is never
+    screen_off_playing: int | None = None
     simulation: dict[str, Any] = field(default_factory=dict)  # see simulation.py
     presets: dict[str, dict[str, Any]] = field(default_factory=dict)
     known_speakers: list[str] = field(default_factory=list)

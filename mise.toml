@@ -54,6 +54,10 @@ run = "deployment/tv-test.sh tunnel"
 description = "Start Squeezybox with the Pi's desktop (once, on a new Pi)"
 run = "deployment/tv-test.sh install"
 
+[tasks."pi:check-screen"]
+description = "Report the screen settings the Pi still needs"
+run = "deployment/tv-test.sh check-screen"
+
 [tasks."pi:uninstall"]
 description = "Stop Squeezybox starting with the Pi's desktop"
 run = "deployment/tv-test.sh uninstall"

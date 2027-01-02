@@ -55,7 +55,7 @@ def test_encoder_long_press():
     button = EncoderButton(long_seconds=1.0)
     button.press(0.0)
     button.poll(1.1)
-    assert button.take() == [Action.STANDBY]
+    assert button.take() == [Action.SCREEN_OFF]
     button.release(1.5)
     button.poll(2.0)
     assert button.take() == []

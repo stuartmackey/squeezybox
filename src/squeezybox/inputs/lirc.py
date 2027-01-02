@@ -85,7 +85,7 @@ SLIM_KEYMAP: dict[str, str] = {
     "SLIM_FWD": "next",
     "SLIM_VOLUME_UP": "volume_up",
     "SLIM_VOLUME_DOWN": "volume_down",
-    "SLIM_POWER": "standby",
+    "SLIM_POWER": "screen_off",
     "SLIM_SHUFFLE": "shuffle",
     "SLIM_REPEAT": "repeat",
     "SLIM_NOW_PLAYING": "now_playing",

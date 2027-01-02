@@ -45,6 +45,9 @@ body {
   user-select: none;
 }
 
+/* The screen is off (Power, a long wait or a television in standby). */
+body.screen-off > * { opacity: 0; }
+
 /* The stage is the panel's exact logical resolution, scaled to fit the window. */
 .stage {
   position: absolute;

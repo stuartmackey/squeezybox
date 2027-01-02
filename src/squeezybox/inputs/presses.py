@@ -63,7 +63,7 @@ class EncoderButton:
     long_seconds: float = 1.0
     single: Action = Action.PLAY_PAUSE
     double: Action = Action.NEXT
-    long: Action = Action.STANDBY
+    long: Action = Action.SCREEN_OFF
     _down_at: float | None = None
     _long_fired: bool = False
     _pending_single_at: float | None = None

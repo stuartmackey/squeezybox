@@ -40,8 +40,16 @@ LOOK = {
 }
 REPEAT_NAMES = {"none": "Off", "all": "All", "one": "One track"}
 BRIGHTNESS_STEPS = (1.0, 0.8, 0.6, 0.4, 0.2)
+# When the screen goes off: names in Settings, and the minutes to step through (0, never).
+SCREEN_OFF = {
+    "screen_off_idle": ("Screen off when idle", (0, 10, 30, 60, 120)),
+    "screen_off_playing": ("Screen off while playing", (0, 5, 15, 30, 60)),
+}
 SAVABLE_KINDS = {"track", "album", "artist", "playlist", "favourite", "radio"}
 ROOM_REFRESH_SECONDS = 30.0
+# How long the display page must have been open before the video output may go off.
+# Chromium opened while the output is off comes up as a window, not full screen.
+DISPLAY_SETTLE_SECONDS = 10.0
 # What radio stations send as the song round adverts: "AD 6", "Ad1", "Advert", "Ad break",
 # "STOP ADBREAK 1".
 ADVERT = re.compile(
@@ -129,7 +137,11 @@ class Controller:
         self.up_next: list[dict[str, str]] = []
         self._up_next_key: tuple[Any, ...] | None = None
         self.view = "now_playing"
-        self.standby = False
+        self.standby = False  # showing the clock
+        # Off until a button is pressed or playback starts (Power, or after a while).
+        self.screen_off = False
+        self.tv_off = False  # the television is in standby, so nobody can see the screen
+        self.ask_tv: Callable[[], None] | None = None  # check the television now (screen.py)
         self._carry_over_display_mode()
         # The text typeface to return to from dot-matrix (the Display button).
         face = self.look("typeface")
@@ -141,6 +153,10 @@ class Controller:
         now = clock()
         self.last_activity = now
         self.last_playing = now
+        self._lit_since = now  # when the screen last came on by itself
+        # Whether music was playing when last known: a track change or a speaker that does
+        # not answer for a moment is not playback starting.
+        self._was_playing = False
         self._last_room_refresh = now
         self._last_brightness = self.brightness()
 
@@ -155,6 +171,7 @@ class Controller:
         self.keys_seen: deque[dict[str, Any]] = deque(maxlen=12)
         # What each open display page reports about its screen, for diagnostics.
         self.displays: dict[str, dict[str, Any]] = {}
+        self._opened: dict[str, float] = {}  # display pages on this machine, and since when
         self.inputs: list[Any] = []  # hardware inputs such as EvdevInput
         # Bauer radio song lookup (sonos/nowplaying.py), set for real speakers.
         self.radio_lookup: Any = None
@@ -396,10 +413,13 @@ class Controller:
             )
         if playback.state == "playing":
             self.last_playing = self.clock()
-            if self.standby and (previous is None or previous.state != "playing"):
+            if (self.standby or self.screen_off) and not self._was_playing:
                 log.info("Playback started elsewhere; waking from standby")
-                self.standby = False
-                self.view = "now_playing"
+                self._wake()
+                self.changed()
+            self._was_playing = True
+        elif playback.online and playback.state != "transitioning":
+            self._was_playing = False
         playback = self._radio_song_shown(playback)
         differs = self._playback_differs(previous, playback)
         if differs:
@@ -535,10 +555,52 @@ class Controller:
             self.standby = True
             self.view = "now_playing"
             self.changed()
+        # Off after longer still; during playback, only if that is set.
+        since = max(self.last_activity, self._lit_since, 0 if playing else self.last_playing)
+        minutes = self.screen_off_after("screen_off_playing" if playing else "screen_off_idle")
+        if self.screen_on and minutes and now - since >= minutes * 60:
+            log.info("Screen off after %d minutes", minutes)
+            self.screen_off = True
+            self.view = "now_playing"
+            self.changed()
         brightness = self.brightness()
         if brightness != self._last_brightness:
             self._last_brightness = brightness
             self.changed()
+
+    @property
+    def screen_on(self) -> bool:
+        return not (self.screen_off or self.tv_off)
+
+    @property
+    def output_on(self) -> bool:
+        """Whether the video output should be on: also while the display page is closed or
+        has only just opened, so that it can fill the screen."""
+        now = self.clock()
+        settled = any(now - at >= DISPLAY_SETTLE_SECONDS for at in self._opened.values())
+        return self.screen_on or not settled
+
+    def _wake(self) -> None:
+        self.standby = self.screen_off = False
+        self._lit_since = self.clock()
+        self.view = "now_playing"
+
+    def set_tv_off(self, off: bool) -> None:
+        """The television went into standby, or came back (or can no longer be asked)."""
+        if off == self.tv_off:
+            return
+        log.info("The television is %s", "in standby: screen off" if off else "on: screen on")
+        self.tv_off = off
+        if off:
+            self.view = "now_playing"
+        else:
+            self._wake()
+        self.changed()
+
+    def screen_off_after(self, key: str) -> int:
+        """Minutes, from Settings or config.toml; 0 is never."""
+        stored = getattr(self.store.state, key)
+        return getattr(self.config.display, key) if stored is None else stored
 
     def brightness(self) -> float:
         display = self.config.display
@@ -644,6 +706,12 @@ class Controller:
             ("theme", "Colour", THEMES[self.theme()]["name"]),
             ("tv_mode", "TV mode", "On" if self.tv_mode() else "Off"),
             ("clock_date", "Date on clock", "On" if show_date else "Off"),
+            *(
+                (key, title, f"{self.screen_off_after(key)} min")
+                if self.screen_off_after(key)
+                else (key, title, "Never")
+                for key, (title, _steps) in SCREEN_OFF.items()
+            ),
         ]
         if self.playback and self.playback.capabilities.play_mode:
             settings += [
@@ -711,10 +779,16 @@ class Controller:
             return {"ok": False, "message": f"Unknown action {action}"}
         async with self._lock:
             self.last_activity = self.clock()
-            if self.standby:
-                self.standby = False
-                self.view = "now_playing"
-                if act in WAKE_ONLY or act == Action.STANDBY:
+            if self.tv_off:
+                # Volume, presets and the like still work. Nothing can be seen, so menus
+                # do not, until the television answers that it is on.
+                if self.ask_tv:
+                    self.ask_tv()
+                if act in WAKE_ONLY or act in (Action.STANDBY, Action.SCREEN_OFF):
+                    return {"ok": True, "message": "The television is off"}
+            elif self.screen_off or (self.standby and act != Action.SCREEN_OFF):
+                self._wake()
+                if act in WAKE_ONLY or act in (Action.STANDBY, Action.SCREEN_OFF):
                     self.changed()
                     return {"ok": True, "message": "Woke from standby"}
             try:
@@ -948,6 +1022,15 @@ class Controller:
     async def _do_standby(self, args: dict[str, Any]) -> str:
         # Waking is handled in dispatch; reaching here means entering standby.
         self.standby = True
+        await self._leave_display()
+        return "Standby"
+
+    async def _do_screen_off(self, args: dict[str, Any]) -> str:
+        self.screen_off = True
+        await self._leave_display()
+        return "Screen off"
+
+    async def _leave_display(self) -> None:
         self.view = "now_playing"
         if (
             self.config.display.standby_pauses_playback
@@ -956,7 +1039,6 @@ class Controller:
         ):
             await self.backend.pause(self._require_room())
             await self.refresh_playback()
-        return "Standby"
 
     # Menu navigation -------------------------------------------------------------------
 
@@ -1084,6 +1166,9 @@ class Controller:
             self._set_tv_mode(not self.tv_mode())
         elif key == "clock_date":
             self.store.update(clock_show_date=not self._clock_show_date())
+        elif key in SCREEN_OFF:
+            now, steps = self.screen_off_after(key), SCREEN_OFF[key][1]
+            self.store.update(**{key: next((step for step in steps if step > now), 0)})
         elif key == "shuffle":
             await self._do_shuffle({})
         elif key == "repeat":
@@ -1174,9 +1259,12 @@ class Controller:
         if len(repr(entry)) > 2000:
             return
         self.displays[client] = {**entry, "at": time.time()}
+        if entry.get("page") == "display" and client.startswith("127.0.0.1:"):
+            self._opened.setdefault(client, self.clock())
 
     def forget_display(self, client: str) -> None:
         self.displays.pop(client, None)
+        self._opened.pop(client, None)
 
     # Remote learning -------------------------------------------------------------------
 
@@ -1225,6 +1313,7 @@ class Controller:
             },
             "looks": {key: options for key, (options, _title) in LOOK.items()},
             "standby": self.standby,
+            "screen_on": self.screen_on,
             "brightness": self.brightness(),
             "theme": {"id": self.theme(), **THEMES[self.theme()]},
             "themes": {key: value["name"] for key, value in THEMES.items()},

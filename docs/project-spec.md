@@ -524,7 +524,7 @@ A single physical brushed aluminium rotary encoder with an integrated push switc
 | Rotate anticlockwise | Volume down |
 | Single press | Play/pause |
 | Double press | Next track |
-| Long press | Display standby |
+| Long press | Screen off |
 
 Distinguishing a double press means a single press is acted on only after a short window (about 300ms). Keep this window configurable.
 
